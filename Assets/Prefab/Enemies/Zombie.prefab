@@ -103,7 +103,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 64ee2a41a11032d4ea5d2d90dbf8d80c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  maxHealth: 30
+  maxHealth: 5
   hitColor: {r: 1, g: 0.4, b: 0.4, a: 1}
   hitFlashTime: 0.1
   knockbackDistance: 0.15
@@ -137,7 +137,7 @@ MonoBehaviour:
   separationStrength: 0.8
   attackRange: 0.9
   hitRangeBonus: 0.3
-  attackDamage: 10
+  attackDamage: 1
   attackCooldown: 1.2
   attackHitPoint: 0.5
   idle:

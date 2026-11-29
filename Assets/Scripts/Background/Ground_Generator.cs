@@ -12,6 +12,8 @@ using UnityEngine.Tilemaps;
 /// drag PNG induk ke field "Sheet" (dan PNG kedua ke "Sheet 2" kalau mau dua sheet berbeda),
 /// atur persentase, lalu Play (atau klik kanan komponen > Generate Ground).
 /// Semua sheet sebaiknya memakai ukuran cell yang sama (mis. 512 x 512).
+///
+/// Setelah generate, ukuran tanah bisa dibaca lewat GroundWorldRect (dipakai Map_Bounds).
 /// </summary>
 public class Ground_Generator : MonoBehaviour
 {
@@ -72,6 +74,17 @@ public class Ground_Generator : MonoBehaviour
     [Tooltip("Makin kecil makin di belakang. Pakai nilai di bawah Order in Layer player.")]
     public int sortingOrder = -100;
     public bool generateOnStart = true;
+
+    // ===== Info hasil generate (dipakai Map_Bounds dan script lain) =====
+
+    /// <summary>True kalau tanah sudah selesai dibuat.</summary>
+    public bool HasGenerated { get; private set; }
+
+    /// <summary>Persegi world yang ditutupi tanah (tepi luar tile terluar). Valid kalau HasGenerated = true.</summary>
+    public Rect GroundWorldRect { get; private set; }
+
+    /// <summary>Dipanggil setiap tanah selesai dibuat (termasuk Regenerate).</summary>
+    public event System.Action Generated;
 
     // Tile runtime yang dibuat untuk mode Tilemap (dibersihkan saat Clear)
     private readonly List<Tile> createdTiles = new List<Tile>();
@@ -142,7 +155,12 @@ public class Ground_Generator : MonoBehaviour
         if (mode == OutputMode.Tilemap) GenerateTilemap(valid, pick, flip, w, h, tileSize);
         else GenerateObjects(valid, pick, flip, w, h, tileSize);
 
+        // Simpan ukuran tanah yang baru jadi, lalu kabari script lain (mis. Map_Bounds)
+        if (TryGetPlannedRect(out Rect planned)) GroundWorldRect = planned;
+        HasGenerated = true;
+
         Debug.Log($"[Ground_Generator] {cells} tile dibuat ({mode}), seed {seed}.", this);
+        Generated?.Invoke();
     }
 
     /// <summary>Generate ulang dengan seed baru (bisa dipanggil dari script lain).</summary>
@@ -150,6 +168,57 @@ public class Ground_Generator : MonoBehaviour
     {
         seed = newSeed;
         Generate();
+    }
+
+    /// <summary>
+    /// Persegi world yang AKAN ditutupi tanah berdasarkan pengaturan sekarang (tanpa perlu generate).
+    /// Hasilnya sama dengan GroundWorldRect setelah generate. Dipakai untuk preview di Scene view.
+    /// </summary>
+    public bool TryGetPlannedRect(out Rect rect)
+    {
+        rect = default;
+
+        Sprite first = null;
+        foreach (GroundVariant v in variants)
+        {
+            if (v != null && v.sprite != null) { first = v.sprite; break; }
+        }
+        if (first == null) return false;
+
+        Vector2 ts = first.bounds.size;
+        int w = Mathf.Max(1, gridWidth);
+        int h = Mathf.Max(1, gridHeight);
+
+        Vector3 a, b;
+
+        if (mode == OutputMode.Tilemap)
+        {
+            Vector3Int off = centerOnThis ? new Vector3Int(-w / 2, -h / 2, 0) : Vector3Int.zero;
+
+            if (tilemap != null)
+            {
+                Vector3Int s = tilemap.WorldToCell(transform.position) + off;
+                a = tilemap.CellToWorld(s);
+                b = tilemap.CellToWorld(s + new Vector3Int(w, h, 0));
+            }
+            else
+            {
+                // Grid otomatis berada di posisi object ini dengan cell = ukuran 1 tile
+                a = transform.TransformPoint(new Vector3(off.x * ts.x, off.y * ts.y, 0f));
+                b = transform.TransformPoint(new Vector3((off.x + w) * ts.x, (off.y + h) * ts.y, 0f));
+            }
+        }
+        else
+        {
+            float offX = centerOnThis ? -w * ts.x * 0.5f : 0f;
+            float offY = centerOnThis ? -h * ts.y * 0.5f : 0f;
+
+            a = transform.TransformPoint(new Vector3(offX, offY, 0f));
+            b = transform.TransformPoint(new Vector3(offX + w * ts.x, offY + h * ts.y, 0f));
+        }
+
+        rect = Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
+        return true;
     }
 
     // ---------- Mode Tilemap ----------
@@ -262,6 +331,8 @@ public class Ground_Generator : MonoBehaviour
     [ContextMenu("Clear Ground")]
     public void Clear()
     {
+        HasGenerated = false;
+
         // Hapus child hasil generate sebelumnya (termasuk sisa setelah recompile)
         for (int i = transform.childCount - 1; i >= 0; i--)
         {

@@ -1,13 +1,15 @@
 // ============================================================
 // Menu_UI.cs  -  Versi Unity (uGUI + TextMeshPro) dari UI "Gen-Z Phone Glass"
-// HANYA TAMPILAN (tanpa health, database, dll).
+// Tampilan UI + hati (health) yang terhubung ke Player_Health.
 //
 // CARA PAKAI
 // 1. Import TMP Essentials (Window > TextMeshPro > Import TMP Essential Resources).
 // 2. Buat GameObject kosong di scene, tambahkan script ini.
 // 3. Isi sprite di Inspector (semua opsional; kosong = huruf pertama / kotak polos).
 //    - Rounded Sprite : sprite kotak bersudut bulat (Sprite Editor > atur Border = 9-slice).
-// 4. Tekan Play. Hotkey: B = Backpack, N = Shop, K = Skills, E = Menu (Input Manager lama).
+// 4. Drag object Player (yang punya Player_Health) ke field "Player Health".
+//    Kalau dikosongkan, script mencari otomatis lewat FindFirstObjectByType.
+// 5. Tekan Play. Hotkey: B = Backpack, N = Shop, K = Skills, E = Menu (Input Manager lama).
 // ============================================================
 using System.Collections.Generic;
 using TMPro;
@@ -37,6 +39,10 @@ public class Menu_UI : MonoBehaviour
     public Sprite roundedSprite;         // sprite 9-slice bersudut bulat (opsional)
     [Range(0.5f, 3f)] public float uiScale = 1.6f; // besar UI (1 = kecil, 1.6 = pas untuk PC, 2 = besar)
 
+    [Header("Health Player")]
+    [Tooltip("Drag object Player. Kosong = dicari otomatis.")]
+    public Player_Health playerHealth;
+
     [Header("Icon HUD")]
     public Sprite iconBackpack;
     public Sprite iconShop;
@@ -64,7 +70,8 @@ public class Menu_UI : MonoBehaviour
 
     [Header("Data contoh (tampilan saja)")]
     public int coins = 1250;
-    [Range(0, 5)] public int heartsFull = 4;
+    [Tooltip("Dipakai hanya kalau Player_Health tidak ditemukan. Kalau terhubung, nilai ini ditimpa otomatis.")]
+    [Range(0, 5)] public int heartsFull = 5;
     public List<ItemEntry> weapons = new List<ItemEntry> {
         new ItemEntry { name = "Basic Sword", desc = "Pedang standar untuk pemula.", stats = "Damage 5  |  Range 60", price = 0 },
         new ItemEntry { name = "Flame Blade", desc = "Pedang dengan efek bakar.", color = new Color(1f, .36f, .25f), stats = "Damage 9  |  Range 64", price = 450 },
@@ -88,6 +95,7 @@ public class Menu_UI : MonoBehaviour
     static readonly string[] slotNames = { "Weapon", "Accessory", "Food" };
 
     // ---------- state tampilan ----------
+    const int HeartCount = 5;
     enum Tab { Backpack, Shop, Skills, Menu }
     Tab tab = Tab.Backpack;
     int slot = 0;                        // 0 Weapon, 1 Accessory, 2 Food
@@ -102,6 +110,11 @@ public class Menu_UI : MonoBehaviour
     readonly List<TextMeshProUGUI> slotTxts = new List<TextMeshProUGUI>();
     readonly List<RectTransform> bobbers = new List<RectTransform>();
     readonly List<Image> heartImgs = new List<Image>();
+
+    // ---------- koneksi health ----------
+    UnityAction<int, int> healthListener;
+    UnityAction deathListener;
+    bool playerDead = false;
 
     // =====================================================
     // HELPER
@@ -205,6 +218,71 @@ public class Menu_UI : MonoBehaviour
         BuildBottomRight();
         BuildModal();
         modal.gameObject.SetActive(false);
+
+        // Hati sudah dibuat di BuildBottomRight, baru sekarang aman terhubung ke health.
+        ConnectHealth();
+    }
+
+    void OnDestroy()
+    {
+        DisconnectHealth();
+    }
+
+    // =====================================================
+    // KONEKSI KE Player_Health
+    // =====================================================
+    void ConnectHealth()
+    {
+        if (playerHealth == null)
+            playerHealth = FindFirstObjectByType<Player_Health>();
+
+        if (playerHealth == null)
+        {
+            Debug.LogWarning("[Menu_UI] Player_Health tidak ditemukan. Hati memakai nilai 'heartsFull' dari Inspector.");
+            return;
+        }
+
+        healthListener = OnHealthChanged;
+        deathListener = OnPlayerDied;
+        playerHealth.onHealthChanged.AddListener(healthListener);
+        playerHealth.onDied.AddListener(deathListener);
+
+        // Sinkronkan manual: event pertama dari Player_Health.Start() bisa terlewat
+        // karena urutan Start() antar script tidak pasti.
+        playerDead = playerHealth.IsDead;
+        OnHealthChanged(playerHealth.CurrentHealth, playerHealth.maxHealth);
+    }
+
+    void DisconnectHealth()
+    {
+        if (playerHealth == null) return;
+        if (healthListener != null) playerHealth.onHealthChanged.RemoveListener(healthListener);
+        if (deathListener != null) playerHealth.onDied.RemoveListener(deathListener);
+        healthListener = null;
+        deathListener = null;
+    }
+
+    void OnHealthChanged(int current, int max)
+    {
+        if (max <= 0) { heartsFull = 0; RefreshHearts(); return; }
+
+        // 5 hati mewakili maxHealth. Selama masih hidup, minimal 1 hati tetap terisi.
+        int full = Mathf.CeilToInt((float)current / max * HeartCount);
+        full = Mathf.Clamp(full, 0, HeartCount);
+        if (current > 0 && full < 1) full = 1;
+        if (current <= 0) full = 0;
+
+        heartsFull = full;
+        RefreshHearts();
+    }
+
+    void OnPlayerDied()
+    {
+        playerDead = true;
+        heartsFull = 0;
+        RefreshHearts();
+        // Tutup modal supaya tidak menghalangi layar saat mati (opsional).
+        if (modal != null && modal.gameObject.activeSelf) CloseModal();
     }
 
     // ---------- TOPBAR ----------
@@ -271,7 +349,7 @@ public class Menu_UI : MonoBehaviour
         var hearts = R("Hearts", canvasRt);
         Place(hearts, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-16, 98), new Vector2(188, 32));
         HL(hearts.gameObject, 7, 0, 0, 0, 0, TextAnchor.MiddleRight);
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < HeartCount; i++)
         {
             var h = R("Heart" + i, hearts); h.sizeDelta = new Vector2(32, 32);
             var img = h.gameObject.AddComponent<Image>(); img.preserveAspect = true;
@@ -432,6 +510,7 @@ public class Menu_UI : MonoBehaviour
     // =====================================================
     void OpenModal(Tab t)
     {
+        if (playerDead) return; // saat mati, menu tidak bisa dibuka
         if (modal.gameObject.activeSelf && tab == t) { CloseModal(); return; }
         tab = t; menuPage = null;
         modal.gameObject.SetActive(true);
@@ -659,5 +738,9 @@ public class Menu_UI : MonoBehaviour
 #endif
     }
 
-    void OnValidate() { if (heartImgs.Count == 5) RefreshHearts(); }
+    // Hanya dipakai saat testing tanpa Player_Health (geser slider heartsFull di Inspector).
+    void OnValidate()
+    {
+        if (heartImgs.Count == HeartCount && playerHealth == null) RefreshHearts();
+    }
 }
