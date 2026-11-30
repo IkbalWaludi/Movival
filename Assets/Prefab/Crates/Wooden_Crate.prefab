@@ -15,6 +15,7 @@ GameObject:
   - component: {fileID: 4027720223941125875}
   - component: {fileID: 3279468640821232761}
   - component: {fileID: -8774177753689313496}
+  - component: {fileID: -4092913817209581239}
   m_Layer: 7
   m_Name: Wooden_Crate
   m_TagString: Untagged
@@ -233,3 +234,36 @@ BoxCollider2D:
   m_AutoTiling: 0
   m_Size: {x: 0.78, y: 0.27}
   m_EdgeRadius: 0
+--- !u!114 &-4092913817209581239
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5976416963998909186}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 25e0d23ee64068f4398a71bc1d102c14, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  promptOffset: {x: 0, y: 0.15}
+  vfx:
+    chunkCount: 12
+    chunkColors:
+    - {r: 0.55, g: 0.36, b: 0.2, a: 1}
+    - {r: 0.42, g: 0.27, b: 0.15, a: 1}
+    - {r: 0.7, g: 0.5, b: 0.3, a: 1}
+    chunkSize: 0.09
+    launchSpeed: 1.6
+    launchUp: 3.2
+    gravity: 12
+    stayTime: 0.5
+    fadeTime: 0.5
+    dustCount: 5
+    dustColor: {r: 0.85, g: 0.78, b: 0.65, a: 0.7}
+    dustSize: 0.5
+    dustLife: 0.45
+  customVfxPrefab: {fileID: 0}
+  customVfxLifetime: 2
+  openSfx: {fileID: 0}
+  sfxVolume: 1

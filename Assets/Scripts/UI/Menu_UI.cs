@@ -106,6 +106,9 @@ public class Menu_UI : MonoBehaviour
     string menuPage = null;
     int[] equipped = { 0, -1, -1 };
 
+    /// <summary>True kalau modal HP sedang terbuka (dipakai Crate_Interaction).</summary>
+    public static bool IsOpen { get; private set; }
+
     RectTransform canvasRt, modal, content, slotBar, scrollRt;
     TextMeshProUGUI balanceText, coinText, timeText;
     readonly List<Image> tabImgs = new List<Image>();
@@ -229,6 +232,7 @@ public class Menu_UI : MonoBehaviour
 
     void OnDestroy()
     {
+        IsOpen = false;
         DisconnectHealth();
     }
 
@@ -518,11 +522,13 @@ public class Menu_UI : MonoBehaviour
         if (modal.gameObject.activeSelf && tab == t) { CloseModal(); return; }
         tab = t; menuPage = null;
         modal.gameObject.SetActive(true);
+        IsOpen = true;
         Refresh();
     }
     void CloseModal()
     {
         modal.gameObject.SetActive(false);
+        IsOpen = false;
         // Simpan pengaturan volume setiap menu ditutup
         if (Audio_Manager.Instance != null) Audio_Manager.Instance.SaveSettings();
     }
@@ -813,7 +819,8 @@ public class Menu_UI : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.B)) OpenModal(Tab.Backpack);
         if (Input.GetKeyDown(KeyCode.N)) OpenModal(Tab.Shop);
         if (Input.GetKeyDown(KeyCode.K)) OpenModal(Tab.Skills);
-        if (Input.GetKeyDown(KeyCode.E)) OpenModal(Tab.Menu);
+        // E dipakai juga untuk membuka crate: jangan buka menu kalau ada crate yang bisa dibuka
+        if (Input.GetKeyDown(KeyCode.E) && !Crate_Interaction.BlocksKey(KeyCode.E)) OpenModal(Tab.Menu);
 #endif
     }
 
