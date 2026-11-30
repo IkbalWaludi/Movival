@@ -141,6 +141,7 @@ GameObject:
   - component: {fileID: 317271936}
   - component: {fileID: 317271938}
   - component: {fileID: 317271937}
+  - component: {fileID: 317271939}
   m_Layer: 3
   m_Name: Player
   m_TagString: Untagged
@@ -680,6 +681,25 @@ MonoBehaviour:
   starveDamage: 2
   starveInterval: 2
   onHungerChanged:
+    m_PersistentCalls:
+      m_Calls: []
+--- !u!114 &317271939
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 317271923}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: acf1d83c19004f94fb74afdb69569284, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  maxThirst: 100
+  decayPerSecond: 5
+  dehydrationDamage: 2
+  dehydrationInterval: 2.5
+  onThirstChanged:
     m_PersistentCalls:
       m_Calls: []
 --- !u!1 &519420028
@@ -1497,6 +1517,7 @@ MonoBehaviour:
   playerHealth: {fileID: 0}
   inventory: {fileID: 0}
   hunger: {fileID: 0}
+  thirst: {fileID: 0}
   iconBackpack: {fileID: 21300000, guid: 696997c6174aecb4fb9ede343ecedd6a, type: 3}
   iconShop: {fileID: 21300000, guid: d42802a96d968a14c932670008ce5789, type: 3}
   iconSkills: {fileID: 21300000, guid: 59cc6663d1e9a014fa47ed8db7d3d591, type: 3}
@@ -1558,6 +1579,19 @@ MonoBehaviour:
     color: {r: 1, g: 0.5, b: 0.2, a: 1}
     stats: Damage 6  |  Burn 4 x 3
     price: 500
+  drinks:
+  - name: Water Bottle
+    desc: Air putih untuk melepas dahaga.
+    icon: {fileID: 0}
+    color: {r: 0.25, g: 0.65, b: 0.95, a: 1}
+    stats: Thirst +30
+    price: 80
+  - name: Fruit Juice
+    desc: Jus segar, sedikit memulihkan HP.
+    icon: {fileID: 0}
+    color: {r: 1, g: 0.6, b: 0.2, a: 1}
+    stats: Thirst +20  |  HP +5
+    price: 200
 --- !u!4 &1034817703
 Transform:
   m_ObjectHideFlags: 0

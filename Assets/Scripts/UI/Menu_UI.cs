@@ -1,7 +1,8 @@
 // ============================================================
 // Menu_UI.cs  -  Versi Unity (uGUI + TextMeshPro) dari UI "Gen-Z Phone Glass"
 // Tampilan UI + hati (health) yang terhubung ke Player_Health
-// + bar hunger (Player_Hunger) + isi Backpack > Food dari Player_Inventory
+// + bar hunger (Player_Hunger) + bar thirst (Player_Thirst)
+// + isi Backpack > Food dan Backpack > Drink dari Player_Inventory
 // + halaman Options (volume Master / Music / SFX) yang terhubung ke Audio_Manager.
 //
 // CARA PAKAI
@@ -9,11 +10,11 @@
 // 2. Buat GameObject kosong di scene, tambahkan script ini.
 // 3. Isi sprite di Inspector (semua opsional; kosong = huruf pertama / kotak polos).
 //    - Rounded Sprite : sprite kotak bersudut bulat (Sprite Editor > atur Border = 9-slice).
-// 4. Drag object Player (yang punya Player_Health, Player_Hunger, Player_Inventory)
+// 4. Drag object Player (yang punya Player_Health, Player_Hunger, Player_Thirst, Player_Inventory)
 //    ke field masing-masing. Kalau dikosongkan, script mencari otomatis lewat FindFirstObjectByType.
 // 5. Pastikan ada Audio_Manager di scene (untuk halaman Options > volume).
 // 6. Tekan Play. Hotkey: B = Backpack, N = Shop, K = Skills, E = Menu (Input Manager lama).
-//    X (makan cepat) ditangani oleh Player_Inventory.
+//    X (makan cepat) dan V (minum cepat) ditangani oleh Player_Inventory.
 //    Volume: tombol Menu > tile "Options".
 // ============================================================
 using System.Collections.Generic;
@@ -53,6 +54,8 @@ public class Menu_UI : MonoBehaviour
     public Player_Inventory inventory;
     [Tooltip("Kosong = dicari otomatis.")]
     public Player_Hunger hunger;
+    [Tooltip("Kosong = dicari otomatis.")]
+    public Player_Thirst thirst;
 
     [Header("Icon HUD")]
     public Sprite iconBackpack;
@@ -96,6 +99,10 @@ public class Menu_UI : MonoBehaviour
         new ItemEntry { name = "Rice Ball", desc = "Makanan dasar untuk special.", color = new Color(.27f, .88f, .63f), stats = "Damage 3  |  Burn 2 x 3", price = 150 },
         new ItemEntry { name = "Spicy Noodle", desc = "Pedas! Efek bakar kuat.", color = new Color(1f, .5f, .2f), stats = "Damage 6  |  Burn 4 x 3", price = 500 },
     };
+    public List<ItemEntry> drinks = new List<ItemEntry> {
+        new ItemEntry { name = "Water Bottle", desc = "Air putih untuk melepas dahaga.", color = new Color(.25f, .65f, .95f), stats = "Thirst +30", price = 80 },
+        new ItemEntry { name = "Fruit Juice", desc = "Jus segar, sedikit memulihkan HP.", color = new Color(1f, .6f, .2f), stats = "Thirst +20  |  HP +5", price = 200 },
+    };
 
     // ---------- warna ----------
     static Color RGB(int r, int g, int b, float a = 1f) { return new Color(r / 255f, g / 255f, b / 255f, a); }
@@ -103,8 +110,9 @@ public class Menu_UI : MonoBehaviour
         cCoral = RGB(255, 92, 124), cLilac = RGB(179, 140, 255), cMint = RGB(70, 224, 160),
         cInk = RGB(30, 58, 95), cInkMuted = RGB(85, 120, 160), cGlass = RGB(28, 28, 50, 0.93f),
         cPurple = RGB(132, 102, 255);
-    static readonly Color[] slotColors = { RGB(242, 121, 47), RGB(47, 143, 234), RGB(26, 185, 128) };
-    static readonly string[] slotNames = { "Weapon", "Accessory", "Food" };
+    static readonly Color[] slotColors = { RGB(242, 121, 47), RGB(47, 143, 234), RGB(26, 185, 128), RGB(40, 160, 220) };
+    static readonly string[] slotNames = { "Weapon", "Accessory", "Food", "Drink" };
+    static readonly Color cHungerBar = RGB(255, 159, 69), cThirstBar = RGB(70, 170, 255);
 
     // ---------- state tampilan ----------
     const int HeartCount = 5;
@@ -112,7 +120,7 @@ public class Menu_UI : MonoBehaviour
     Tab tab = Tab.Backpack;
     int slot = 0;                        // 0 Weapon, 1 Accessory, 2 Food
     string menuPage = null;
-    int[] equipped = { 0, -1, -1 };
+    int[] equipped = { 0, -1, -1, -1 };  // slot 0 Weapon, 1 Accessory, 2 Food, 3 Drink (Food/Drink dari inventory tidak memakai equip)
 
     /// <summary>True kalau modal HP sedang terbuka (dipakai Crate_Interaction dan Player_Inventory).</summary>
     public static bool IsOpen { get; private set; }
@@ -132,9 +140,9 @@ public class Menu_UI : MonoBehaviour
     bool playerDead = false;
 
     // ---------- koneksi hunger & inventory ----------
-    RectTransform hungerFill;
-    TextMeshProUGUI hungerText;
-    UnityAction<int, int> hungerListener;
+    RectTransform hungerFill, thirstFill;
+    TextMeshProUGUI hungerText, thirstText;
+    UnityAction<int, int> hungerListener, thirstListener;
     System.Action inventoryListener;
 
     // =====================================================
@@ -315,6 +323,7 @@ public class Menu_UI : MonoBehaviour
     void ConnectSurvival()
     {
         if (hunger == null) hunger = FindFirstObjectByType<Player_Hunger>();
+        if (thirst == null) thirst = FindFirstObjectByType<Player_Thirst>();
         if (inventory == null) inventory = FindFirstObjectByType<Player_Inventory>();
 
         if (hunger != null)
@@ -326,6 +335,17 @@ public class Menu_UI : MonoBehaviour
         else
         {
             Debug.LogWarning("[Menu_UI] Player_Hunger tidak ditemukan. Hunger bar tidak aktif.");
+        }
+
+        if (thirst != null)
+        {
+            thirstListener = OnThirstChanged;
+            thirst.onThirstChanged.AddListener(thirstListener);
+            OnThirstChanged(thirst.CurrentThirstInt, thirst.maxThirst);
+        }
+        else
+        {
+            Debug.LogWarning("[Menu_UI] Player_Thirst tidak ditemukan. Thirst bar tidak aktif.");
         }
 
         if (inventory != null)
@@ -342,8 +362,10 @@ public class Menu_UI : MonoBehaviour
     void DisconnectSurvival()
     {
         if (hunger != null && hungerListener != null) hunger.onHungerChanged.RemoveListener(hungerListener);
+        if (thirst != null && thirstListener != null) thirst.onThirstChanged.RemoveListener(thirstListener);
         if (inventory != null && inventoryListener != null) inventory.Changed -= inventoryListener;
         hungerListener = null;
+        thirstListener = null;
         inventoryListener = null;
     }
 
@@ -355,25 +377,42 @@ public class Menu_UI : MonoBehaviour
         if (hungerText != null) hungerText.text = "Hunger " + current;
     }
 
+    void OnThirstChanged(int current, int max)
+    {
+        if (thirstFill == null) return;
+        float r = max > 0 ? Mathf.Clamp01((float)current / max) : 0f;
+        thirstFill.anchorMax = new Vector2(r, 1f);
+        if (thirstText != null) thirstText.text = "Thirst " + current;
+    }
+
     void OnInventoryChanged()
     {
         // Segarkan isi Backpack kalau modal sedang terbuka
         if (modal != null && modal.gameObject.activeSelf) Refresh();
     }
 
-    void BuildHungerBar()
+    // Dua bar status di atas hati: Hunger (y=136) dan Thirst (y=164).
+    void BuildStatBars()
     {
-        var bar = P(canvasRt, "HungerBar", cGlass, 3);
-        Place(bar.rectTransform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-16, 136), new Vector2(188, 22));
+        hungerFill = BuildStatBar("HungerBar", "Hunger", cHungerBar, 136, out hungerText);
+        thirstFill = BuildStatBar("ThirstBar", "Thirst", cThirstBar, 164, out thirstText);
+    }
+
+    // Satu bar status. Mengembalikan RectTransform isian; lebarnya diatur lewat anchorMax.x (0..1).
+    RectTransform BuildStatBar(string objName, string label, Color fillColor, float y, out TextMeshProUGUI text)
+    {
+        var bar = P(canvasRt, objName, cGlass, 3);
+        Place(bar.rectTransform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-16, y), new Vector2(188, 22));
 
         var fillArea = R("FillArea", bar.transform);
         Stretch(fillArea, 3, 3, 3, 3);
-        var fill = P(fillArea, "Fill", RGB(255, 159, 69));
-        hungerFill = fill.rectTransform;
-        hungerFill.anchorMin = Vector2.zero; hungerFill.anchorMax = Vector2.one;
-        hungerFill.offsetMin = hungerFill.offsetMax = Vector2.zero;
+        var fill = P(fillArea, "Fill", fillColor);
+        var rt = fill.rectTransform;
+        rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
+        rt.offsetMin = rt.offsetMax = Vector2.zero;
 
-        hungerText = T(bar.transform, "Hunger", 11, cText);
+        text = T(bar.transform, label, 11, cText);
+        return rt;
     }
 
     // ---------- TOPBAR ----------
@@ -448,8 +487,8 @@ public class Menu_UI : MonoBehaviour
         }
         RefreshHearts();
 
-        // hunger bar (di atas hati)
-        BuildHungerBar();
+        // hunger + thirst bar (di atas hati)
+        BuildStatBars();
 
         // quickbar
         var qb = P(canvasRt, "Quickbar", cGlass, 5);
@@ -561,11 +600,11 @@ public class Menu_UI : MonoBehaviour
         slotBar = R("SlotTabs", phone.transform);
         Place(slotBar, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -30), new Vector2(400, 36));
         HL(slotBar.gameObject, 8, 12, 12, 0, 0, TextAnchor.MiddleCenter);
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < slotNames.Length; i++)
         {
             int idx = i;
             var s = P(slotBar, "SlotTab" + slotNames[i], Color.white, 2);
-            s.rectTransform.sizeDelta = new Vector2(120, 30);
+            s.rectTransform.sizeDelta = new Vector2(86, 30);
             slotImgs.Add(s);
             slotTxts.Add(T(s.transform, slotNames[i], 12, cInkMuted));
             B(s, () => { slot = idx; Refresh(); });
@@ -632,7 +671,7 @@ public class Menu_UI : MonoBehaviour
         bool listMode = tab == Tab.Backpack || tab == Tab.Shop;
         slotBar.gameObject.SetActive(listMode);
         scrollRt.offsetMax = new Vector2(0, -(30 + (listMode ? 38 : 0)));
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < slotNames.Length; i++)
         {
             bool on = slot == i;
             slotImgs[i].color = on ? slotColors[i] : Color.white;
@@ -670,12 +709,16 @@ public class Menu_UI : MonoBehaviour
         var t = T(r, text, size, c, a);
     }
 
-    List<ItemEntry> ListOf(int s) { return s == 0 ? weapons : s == 1 ? accessories : foods; }
+    List<ItemEntry> ListOf(int s) { return s == 0 ? weapons : s == 1 ? accessories : s == 2 ? foods : drinks; }
 
     void FillItems(bool shop)
     {
-        // Backpack > Food: tampilkan isi inventory asli dengan tombol Consume
-        if (!shop && slot == 2 && inventory != null) { FillFoodInventory(); return; }
+        // Backpack > Food / Drink: tampilkan isi inventory asli dengan tombol Eat / Drink
+        if (!shop && (slot == 2 || slot == 3) && inventory != null)
+        {
+            FillConsumables(slot == 3 ? Item_Type.Drink : Item_Type.Food);
+            return;
+        }
 
         Label("<color=#1e3a5f>" + slotNames[slot] + "</color>   " + (shop ? "Shop" : "Pakai: " + (equipped[slot] >= 0 && equipped[slot] < ListOf(slot).Count ? ListOf(slot)[equipped[slot]].name : "-")), 13, cInkMuted);
         var items = ListOf(slot);
@@ -697,25 +740,28 @@ public class Menu_UI : MonoBehaviour
         if (items.Count == 0) Label("Belum ada item di slot ini.", 12, cInkMuted, TextAlignmentOptions.Center, 40);
     }
 
-    // Backpack > Food: isi dari Player_Inventory
-    void FillFoodInventory()
+    // Backpack > Food / Drink: isi dari Player_Inventory, difilter menurut tipe item
+    void FillConsumables(Item_Type type)
     {
-        Label("<color=#1e3a5f>Food</color>   Consume untuk makan  |  Hotkey X", 13, cInkMuted);
+        bool drink = type == Item_Type.Drink;
+        Label("<color=#1e3a5f>" + (drink ? "Drink" : "Food") + "</color>   "
+              + (drink ? "Drink untuk minum  |  Hotkey V" : "Eat untuk makan  |  Hotkey X"), 13, cInkMuted);
         bool any = false;
         for (int i = 0; i < inventory.slots.Count; i++)
         {
             var s = inventory.slots[i];
-            if (s.IsEmpty) continue;
+            if (s.IsEmpty || s.item.type != type) continue;
             any = true;
             int idx = i;
             var it = s.item;
             bool usable = inventory.CanUse(it);
             Card(it.itemName + "  <size=10>x" + s.count + "</size>", it.description, it.icon, it.color,
-                 it.StatsText, usable ? "Consume" : "Full",
-                 usable ? RGB(26, 185, 128) : RGB(150, 165, 185), false,
+                 it.StatsText, usable ? (drink ? "Drink" : "Eat") : "Full",
+                 usable ? (drink ? RGB(40, 160, 220) : RGB(26, 185, 128)) : RGB(150, 165, 185), false,
                  () => { inventory.ConsumeAt(idx); });
         }
-        if (!any) Label("Belum ada makanan. Buka crate untuk mencarinya.", 12, cInkMuted, TextAlignmentOptions.Center, 40);
+        if (!any) Label(drink ? "Belum ada minuman. Buka crate untuk mencarinya." : "Belum ada makanan. Buka crate untuk mencarinya.",
+                        12, cInkMuted, TextAlignmentOptions.Center, 40);
     }
 
     void Card(string name, string desc, Sprite icon, Color col, string stats, string btn, Color btnCol, bool eq, UnityAction click)

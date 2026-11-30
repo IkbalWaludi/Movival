@@ -6,11 +6,11 @@ using UnityEngine.InputSystem;
 #endif
 
 /// <summary>
-/// Inventory player (slot + stack). Pasang di Player, bersama Player_Hunger dan Player_Health.
+/// Inventory player (slot + stack). Pasang di Player, bersama Player_Hunger, Player_Thirst, dan Player_Health.
 /// - Add(item, jumlah): dipakai Crate_Loot. Mengembalikan sisa yang tidak muat.
-/// - ConsumeAt(index): makan item di slot itu (dipakai tombol "Consume" di Menu_UI).
-/// - Hotkey "Quick Eat Key" (default X, sama dengan slot Food di quickbar): makan food pertama
-///   yang berguna. Tidak aktif saat player mati atau Menu_UI terbuka.
+/// - ConsumeAt(index): pakai item di slot itu (tombol "Eat"/"Drink" di Menu_UI).
+/// - Hotkey: X = makan Food pertama yang berguna, V = minum Drink pertama yang berguna.
+///   Tidak aktif saat player mati atau Menu_UI terbuka.
 /// </summary>
 [DisallowMultipleComponent]
 public class Player_Inventory : MonoBehaviour
@@ -27,22 +27,25 @@ public class Player_Inventory : MonoBehaviour
     [Min(1)] public int slotCount = 8;
     public List<Slot> slots = new List<Slot>();
 
-    [Header("Quick eat")]
-    public bool enableQuickEat = true;   // hotkey X
+    [Header("Quick use")]
+    [Tooltip("Hotkey X (Food) dan V (Drink).")]
+    public bool enableQuickEat = true;
 
-    /// <summary>Isi inventory berubah (tambah / makan).</summary>
+    /// <summary>Isi inventory berubah (tambah / pakai).</summary>
     public event Action Changed;
     /// <summary>Item berhasil ditambah (item, jumlah). Bisa dipakai untuk toast "+1 Apple".</summary>
     public event Action<Item_Data, int> ItemAdded;
-    /// <summary>Item dimakan.</summary>
+    /// <summary>Item dipakai (dimakan / diminum).</summary>
     public event Action<Item_Data> ItemConsumed;
 
     Player_Hunger hunger;
+    Player_Thirst thirst;
     Player_Health health;
 
     void Awake()
     {
         hunger = GetComponent<Player_Hunger>();
+        thirst = GetComponent<Player_Thirst>();
         health = GetComponent<Player_Health>();
         while (slots.Count < slotCount) slots.Add(new Slot());
     }
@@ -52,10 +55,12 @@ public class Player_Inventory : MonoBehaviour
         if (!enableQuickEat) return;
         if (Menu_UI.IsOpen) return;
         if (health != null && health.IsDead) return;
-        if (QuickEatPressed()) QuickEat();
+
+        if (FoodKeyPressed()) QuickUse(Item_Type.Food);
+        else if (DrinkKeyPressed()) QuickUse(Item_Type.Drink);
     }
 
-    static bool QuickEatPressed()
+    static bool FoodKeyPressed()
     {
 #if ENABLE_LEGACY_INPUT_MANAGER
         if (Input.GetKeyDown(KeyCode.X)) return true;
@@ -63,6 +68,18 @@ public class Player_Inventory : MonoBehaviour
 #if ENABLE_INPUT_SYSTEM
         var k = Keyboard.current;
         if (k != null && k.xKey.wasPressedThisFrame) return true;
+#endif
+        return false;
+    }
+
+    static bool DrinkKeyPressed()
+    {
+#if ENABLE_LEGACY_INPUT_MANAGER
+        if (Input.GetKeyDown(KeyCode.V)) return true;
+#endif
+#if ENABLE_INPUT_SYSTEM
+        var k = Keyboard.current;
+        if (k != null && k.vKey.wasPressedThisFrame) return true;
 #endif
         return false;
     }
@@ -114,20 +131,21 @@ public class Player_Inventory : MonoBehaviour
     }
 
     // =====================================================
-    // MAKAN
+    // PAKAI (makan / minum)
     // =====================================================
-    /// <summary>Apakah item ini akan berguna kalau dimakan sekarang?</summary>
+    /// <summary>Apakah item ini akan berguna kalau dipakai sekarang? (salah satu efeknya masih ada manfaatnya)</summary>
     public bool CanUse(Item_Data item)
     {
-        if (item == null || item.type != Item_Type.Food) return false;
+        if (item == null) return false;
         if (health != null && health.IsDead) return false;
 
         bool hungerUseful = hunger != null && item.hungerRestore > 0 && !hunger.IsFull;
+        bool thirstUseful = thirst != null && item.thirstRestore > 0 && !thirst.IsFull;
         bool healUseful = health != null && item.healAmount > 0 && health.CurrentHealth < health.maxHealth;
-        return hungerUseful || healUseful;
+        return hungerUseful || thirstUseful || healUseful;
     }
 
-    /// <summary>Makan satu item di slot index. Return true kalau berhasil dimakan.</summary>
+    /// <summary>Pakai satu item di slot index. Return true kalau berhasil.</summary>
     public bool ConsumeAt(int index)
     {
         if (index < 0 || index >= slots.Count) return false;
@@ -136,6 +154,7 @@ public class Player_Inventory : MonoBehaviour
 
         Item_Data item = s.item;
         if (hunger != null && item.hungerRestore > 0) hunger.Restore(item.hungerRestore);
+        if (thirst != null && item.thirstRestore > 0) thirst.Restore(item.thirstRestore);
         if (health != null && item.healAmount > 0) health.Heal(item.healAmount);
 
         s.count--;
@@ -147,11 +166,11 @@ public class Player_Inventory : MonoBehaviour
         return true;
     }
 
-    /// <summary>Makan food pertama yang berguna (hotkey X).</summary>
-    public bool QuickEat()
+    /// <summary>Pakai item pertama bertipe tertentu yang berguna (hotkey X / V).</summary>
+    public bool QuickUse(Item_Type type)
     {
         for (int i = 0; i < slots.Count; i++)
-            if (!slots[i].IsEmpty && CanUse(slots[i].item))
+            if (!slots[i].IsEmpty && slots[i].item.type == type && CanUse(slots[i].item))
                 return ConsumeAt(i);
         return false;
     }

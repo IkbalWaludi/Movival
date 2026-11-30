@@ -293,4 +293,44 @@ MonoBehaviour:
     min: 1
     max: 1
     chance: 0.25
+  - item: {fileID: 11400000, guid: b73efcbc805adce4d94f23843dd18156, type: 2}
+    min: 1
+    max: 1
+    chance: 0.25
+  - item: {fileID: 11400000, guid: 68f3d328f7c5bb64390324678bcaa9e9, type: 2}
+    min: 1
+    max: 1
+    chance: 0.25
+  - item: {fileID: 11400000, guid: deec7796ad4a52043870d95acb722a61, type: 2}
+    min: 1
+    max: 1
+    chance: 0.25
+  - item: {fileID: 11400000, guid: 89aaf981be7e3fd49b923036954cdb88, type: 2}
+    min: 1
+    max: 1
+    chance: 0.25
+  - item: {fileID: 11400000, guid: 34319333f0d35f24ea82f3dd7286b7b3, type: 2}
+    min: 1
+    max: 1
+    chance: 0.25
+  - item: {fileID: 11400000, guid: 015951a46b4a8e249ba150ff156cf7d9, type: 2}
+    min: 1
+    max: 1
+    chance: 0.25
+  - item: {fileID: 11400000, guid: 3bc481ce76afb084e82ab33c4243b8df, type: 2}
+    min: 1
+    max: 1
+    chance: 0.25
+  - item: {fileID: 11400000, guid: 46fefd9366c1d3645b4dd63e089775a9, type: 2}
+    min: 1
+    max: 1
+    chance: 0.25
+  - item: {fileID: 11400000, guid: fa1166c9557cbe440afa918265e4fae7, type: 2}
+    min: 1
+    max: 1
+    chance: 0.25
+  - item: {fileID: 11400000, guid: 87ca08fd3ba6d164180372c26f4c45d6, type: 2}
+    min: 1
+    max: 1
+    chance: 0.25
   guaranteeAtLeastOne: 0
