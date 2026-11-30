@@ -16,6 +16,7 @@ GameObject:
   - component: {fileID: 3279468640821232761}
   - component: {fileID: -8774177753689313496}
   - component: {fileID: -4092913817209581239}
+  - component: {fileID: 6723417225619616020}
   m_Layer: 7
   m_Name: Wooden_Crate
   m_TagString: Untagged
@@ -267,3 +268,29 @@ MonoBehaviour:
   customVfxLifetime: 2
   openSfx: {fileID: 0}
   sfxVolume: 1
+--- !u!114 &6723417225619616020
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5976416963998909186}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e66e14881d5d05b46a00d4ea5b648f5b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  drops:
+  - item: {fileID: 11400000, guid: daf44c220aa29724481282b98f1e3baf, type: 2}
+    min: 1
+    max: 1
+    chance: 0.25
+  - item: {fileID: 11400000, guid: fd5b418c133c42841b8ef9ca3bf422c7, type: 2}
+    min: 1
+    max: 1
+    chance: 0.25
+  - item: {fileID: 11400000, guid: 979b7edbc9f34fa4f9064953da4fb1c0, type: 2}
+    min: 1
+    max: 1
+    chance: 0.25
+  guaranteeAtLeastOne: 0

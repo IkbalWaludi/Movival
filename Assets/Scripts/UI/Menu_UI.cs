@@ -1,6 +1,7 @@
 // ============================================================
 // Menu_UI.cs  -  Versi Unity (uGUI + TextMeshPro) dari UI "Gen-Z Phone Glass"
 // Tampilan UI + hati (health) yang terhubung ke Player_Health
+// + bar hunger (Player_Hunger) + isi Backpack > Food dari Player_Inventory
 // + halaman Options (volume Master / Music / SFX) yang terhubung ke Audio_Manager.
 //
 // CARA PAKAI
@@ -8,10 +9,11 @@
 // 2. Buat GameObject kosong di scene, tambahkan script ini.
 // 3. Isi sprite di Inspector (semua opsional; kosong = huruf pertama / kotak polos).
 //    - Rounded Sprite : sprite kotak bersudut bulat (Sprite Editor > atur Border = 9-slice).
-// 4. Drag object Player (yang punya Player_Health) ke field "Player Health".
-//    Kalau dikosongkan, script mencari otomatis lewat FindFirstObjectByType.
+// 4. Drag object Player (yang punya Player_Health, Player_Hunger, Player_Inventory)
+//    ke field masing-masing. Kalau dikosongkan, script mencari otomatis lewat FindFirstObjectByType.
 // 5. Pastikan ada Audio_Manager di scene (untuk halaman Options > volume).
 // 6. Tekan Play. Hotkey: B = Backpack, N = Shop, K = Skills, E = Menu (Input Manager lama).
+//    X (makan cepat) ditangani oleh Player_Inventory.
 //    Volume: tombol Menu > tile "Options".
 // ============================================================
 using System.Collections.Generic;
@@ -45,6 +47,12 @@ public class Menu_UI : MonoBehaviour
     [Header("Health Player")]
     [Tooltip("Drag object Player. Kosong = dicari otomatis.")]
     public Player_Health playerHealth;
+
+    [Header("Inventory & Hunger")]
+    [Tooltip("Kosong = dicari otomatis.")]
+    public Player_Inventory inventory;
+    [Tooltip("Kosong = dicari otomatis.")]
+    public Player_Hunger hunger;
 
     [Header("Icon HUD")]
     public Sprite iconBackpack;
@@ -106,7 +114,7 @@ public class Menu_UI : MonoBehaviour
     string menuPage = null;
     int[] equipped = { 0, -1, -1 };
 
-    /// <summary>True kalau modal HP sedang terbuka (dipakai Crate_Interaction).</summary>
+    /// <summary>True kalau modal HP sedang terbuka (dipakai Crate_Interaction dan Player_Inventory).</summary>
     public static bool IsOpen { get; private set; }
 
     RectTransform canvasRt, modal, content, slotBar, scrollRt;
@@ -122,6 +130,12 @@ public class Menu_UI : MonoBehaviour
     UnityAction<int, int> healthListener;
     UnityAction deathListener;
     bool playerDead = false;
+
+    // ---------- koneksi hunger & inventory ----------
+    RectTransform hungerFill;
+    TextMeshProUGUI hungerText;
+    UnityAction<int, int> hungerListener;
+    System.Action inventoryListener;
 
     // =====================================================
     // HELPER
@@ -226,14 +240,16 @@ public class Menu_UI : MonoBehaviour
         BuildModal();
         modal.gameObject.SetActive(false);
 
-        // Hati sudah dibuat di BuildBottomRight, baru sekarang aman terhubung ke health.
+        // Hati dan hunger bar sudah dibuat di BuildBottomRight, baru sekarang aman terhubung.
         ConnectHealth();
+        ConnectSurvival();
     }
 
     void OnDestroy()
     {
         IsOpen = false;
         DisconnectHealth();
+        DisconnectSurvival();
     }
 
     // =====================================================
@@ -291,6 +307,73 @@ public class Menu_UI : MonoBehaviour
         RefreshHearts();
         // Tutup modal supaya tidak menghalangi layar saat mati (opsional).
         if (modal != null && modal.gameObject.activeSelf) CloseModal();
+    }
+
+    // =====================================================
+    // KONEKSI KE Player_Hunger + Player_Inventory
+    // =====================================================
+    void ConnectSurvival()
+    {
+        if (hunger == null) hunger = FindFirstObjectByType<Player_Hunger>();
+        if (inventory == null) inventory = FindFirstObjectByType<Player_Inventory>();
+
+        if (hunger != null)
+        {
+            hungerListener = OnHungerChanged;
+            hunger.onHungerChanged.AddListener(hungerListener);
+            OnHungerChanged(hunger.CurrentHungerInt, hunger.maxHunger);
+        }
+        else
+        {
+            Debug.LogWarning("[Menu_UI] Player_Hunger tidak ditemukan. Hunger bar tidak aktif.");
+        }
+
+        if (inventory != null)
+        {
+            inventoryListener = OnInventoryChanged;
+            inventory.Changed += inventoryListener;
+        }
+        else
+        {
+            Debug.LogWarning("[Menu_UI] Player_Inventory tidak ditemukan. Backpack > Food memakai data contoh.");
+        }
+    }
+
+    void DisconnectSurvival()
+    {
+        if (hunger != null && hungerListener != null) hunger.onHungerChanged.RemoveListener(hungerListener);
+        if (inventory != null && inventoryListener != null) inventory.Changed -= inventoryListener;
+        hungerListener = null;
+        inventoryListener = null;
+    }
+
+    void OnHungerChanged(int current, int max)
+    {
+        if (hungerFill == null) return;
+        float r = max > 0 ? Mathf.Clamp01((float)current / max) : 0f;
+        hungerFill.anchorMax = new Vector2(r, 1f);
+        if (hungerText != null) hungerText.text = "Hunger " + current;
+    }
+
+    void OnInventoryChanged()
+    {
+        // Segarkan isi Backpack kalau modal sedang terbuka
+        if (modal != null && modal.gameObject.activeSelf) Refresh();
+    }
+
+    void BuildHungerBar()
+    {
+        var bar = P(canvasRt, "HungerBar", cGlass, 3);
+        Place(bar.rectTransform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-16, 136), new Vector2(188, 22));
+
+        var fillArea = R("FillArea", bar.transform);
+        Stretch(fillArea, 3, 3, 3, 3);
+        var fill = P(fillArea, "Fill", RGB(255, 159, 69));
+        hungerFill = fill.rectTransform;
+        hungerFill.anchorMin = Vector2.zero; hungerFill.anchorMax = Vector2.one;
+        hungerFill.offsetMin = hungerFill.offsetMax = Vector2.zero;
+
+        hungerText = T(bar.transform, "Hunger", 11, cText);
     }
 
     // ---------- TOPBAR ----------
@@ -364,6 +447,9 @@ public class Menu_UI : MonoBehaviour
             heartImgs.Add(img);
         }
         RefreshHearts();
+
+        // hunger bar (di atas hati)
+        BuildHungerBar();
 
         // quickbar
         var qb = P(canvasRt, "Quickbar", cGlass, 5);
@@ -588,6 +674,9 @@ public class Menu_UI : MonoBehaviour
 
     void FillItems(bool shop)
     {
+        // Backpack > Food: tampilkan isi inventory asli dengan tombol Consume
+        if (!shop && slot == 2 && inventory != null) { FillFoodInventory(); return; }
+
         Label("<color=#1e3a5f>" + slotNames[slot] + "</color>   " + (shop ? "Shop" : "Pakai: " + (equipped[slot] >= 0 && equipped[slot] < ListOf(slot).Count ? ListOf(slot)[equipped[slot]].name : "-")), 13, cInkMuted);
         var items = ListOf(slot);
         for (int i = 0; i < items.Count; i++)
@@ -606,6 +695,27 @@ public class Menu_UI : MonoBehaviour
             }
         }
         if (items.Count == 0) Label("Belum ada item di slot ini.", 12, cInkMuted, TextAlignmentOptions.Center, 40);
+    }
+
+    // Backpack > Food: isi dari Player_Inventory
+    void FillFoodInventory()
+    {
+        Label("<color=#1e3a5f>Food</color>   Consume untuk makan  |  Hotkey X", 13, cInkMuted);
+        bool any = false;
+        for (int i = 0; i < inventory.slots.Count; i++)
+        {
+            var s = inventory.slots[i];
+            if (s.IsEmpty) continue;
+            any = true;
+            int idx = i;
+            var it = s.item;
+            bool usable = inventory.CanUse(it);
+            Card(it.itemName + "  <size=10>x" + s.count + "</size>", it.description, it.icon, it.color,
+                 it.StatsText, usable ? "Consume" : "Full",
+                 usable ? RGB(26, 185, 128) : RGB(150, 165, 185), false,
+                 () => { inventory.ConsumeAt(idx); });
+        }
+        if (!any) Label("Belum ada makanan. Buka crate untuk mencarinya.", 12, cInkMuted, TextAlignmentOptions.Center, 40);
     }
 
     void Card(string name, string desc, Sprite icon, Color col, string stats, string btn, Color btnCol, bool eq, UnityAction click)

@@ -1,0 +1,167 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
+
+/// <summary>
+/// Inventory player (slot + stack). Pasang di Player, bersama Player_Hunger dan Player_Health.
+/// - Add(item, jumlah): dipakai Crate_Loot. Mengembalikan sisa yang tidak muat.
+/// - ConsumeAt(index): makan item di slot itu (dipakai tombol "Consume" di Menu_UI).
+/// - Hotkey "Quick Eat Key" (default X, sama dengan slot Food di quickbar): makan food pertama
+///   yang berguna. Tidak aktif saat player mati atau Menu_UI terbuka.
+/// </summary>
+[DisallowMultipleComponent]
+public class Player_Inventory : MonoBehaviour
+{
+    [Serializable]
+    public class Slot
+    {
+        public Item_Data item;
+        public int count;
+        public bool IsEmpty { get { return item == null || count <= 0; } }
+    }
+
+    [Header("Inventory")]
+    [Min(1)] public int slotCount = 8;
+    public List<Slot> slots = new List<Slot>();
+
+    [Header("Quick eat")]
+    public bool enableQuickEat = true;   // hotkey X
+
+    /// <summary>Isi inventory berubah (tambah / makan).</summary>
+    public event Action Changed;
+    /// <summary>Item berhasil ditambah (item, jumlah). Bisa dipakai untuk toast "+1 Apple".</summary>
+    public event Action<Item_Data, int> ItemAdded;
+    /// <summary>Item dimakan.</summary>
+    public event Action<Item_Data> ItemConsumed;
+
+    Player_Hunger hunger;
+    Player_Health health;
+
+    void Awake()
+    {
+        hunger = GetComponent<Player_Hunger>();
+        health = GetComponent<Player_Health>();
+        while (slots.Count < slotCount) slots.Add(new Slot());
+    }
+
+    void Update()
+    {
+        if (!enableQuickEat) return;
+        if (Menu_UI.IsOpen) return;
+        if (health != null && health.IsDead) return;
+        if (QuickEatPressed()) QuickEat();
+    }
+
+    static bool QuickEatPressed()
+    {
+#if ENABLE_LEGACY_INPUT_MANAGER
+        if (Input.GetKeyDown(KeyCode.X)) return true;
+#endif
+#if ENABLE_INPUT_SYSTEM
+        var k = Keyboard.current;
+        if (k != null && k.xKey.wasPressedThisFrame) return true;
+#endif
+        return false;
+    }
+
+    // =====================================================
+    // TAMBAH
+    // =====================================================
+    /// <summary>Tambah item. Return: jumlah yang TIDAK muat (0 = semua masuk).</summary>
+    public int Add(Item_Data item, int amount)
+    {
+        if (item == null || amount <= 0) return amount;
+        int remaining = amount;
+        int stackMax = Mathf.Max(1, item.maxStack);
+
+        // 1) isi stack yang sudah ada
+        for (int i = 0; i < slots.Count && remaining > 0; i++)
+        {
+            var s = slots[i];
+            if (s.IsEmpty || s.item != item || s.count >= stackMax) continue;
+            int add = Mathf.Min(remaining, stackMax - s.count);
+            s.count += add;
+            remaining -= add;
+        }
+        // 2) pakai slot kosong
+        for (int i = 0; i < slots.Count && remaining > 0; i++)
+        {
+            var s = slots[i];
+            if (!s.IsEmpty) continue;
+            int add = Mathf.Min(remaining, stackMax);
+            s.item = item;
+            s.count = add;
+            remaining -= add;
+        }
+
+        int added = amount - remaining;
+        if (added > 0)
+        {
+            if (ItemAdded != null) ItemAdded(item, added);
+            if (Changed != null) Changed();
+        }
+        return remaining;
+    }
+
+    public int CountOf(Item_Data item)
+    {
+        int n = 0;
+        foreach (var s in slots) if (!s.IsEmpty && s.item == item) n += s.count;
+        return n;
+    }
+
+    // =====================================================
+    // MAKAN
+    // =====================================================
+    /// <summary>Apakah item ini akan berguna kalau dimakan sekarang?</summary>
+    public bool CanUse(Item_Data item)
+    {
+        if (item == null || item.type != Item_Type.Food) return false;
+        if (health != null && health.IsDead) return false;
+
+        bool hungerUseful = hunger != null && item.hungerRestore > 0 && !hunger.IsFull;
+        bool healUseful = health != null && item.healAmount > 0 && health.CurrentHealth < health.maxHealth;
+        return hungerUseful || healUseful;
+    }
+
+    /// <summary>Makan satu item di slot index. Return true kalau berhasil dimakan.</summary>
+    public bool ConsumeAt(int index)
+    {
+        if (index < 0 || index >= slots.Count) return false;
+        var s = slots[index];
+        if (s.IsEmpty || !CanUse(s.item)) return false;
+
+        Item_Data item = s.item;
+        if (hunger != null && item.hungerRestore > 0) hunger.Restore(item.hungerRestore);
+        if (health != null && item.healAmount > 0) health.Heal(item.healAmount);
+
+        s.count--;
+        if (s.count <= 0) { s.item = null; s.count = 0; }
+
+        PlayUseSfx(item);
+        if (ItemConsumed != null) ItemConsumed(item);
+        if (Changed != null) Changed();
+        return true;
+    }
+
+    /// <summary>Makan food pertama yang berguna (hotkey X).</summary>
+    public bool QuickEat()
+    {
+        for (int i = 0; i < slots.Count; i++)
+            if (!slots[i].IsEmpty && CanUse(slots[i].item))
+                return ConsumeAt(i);
+        return false;
+    }
+
+    void PlayUseSfx(Item_Data item)
+    {
+        if (item.useSfx == null) return;
+        if (Audio_Manager.Instance != null)
+            Audio_Manager.Instance.PlaySFX(item.useSfx, item.sfxVolume);
+        else
+            AudioSource.PlayClipAtPoint(item.useSfx, transform.position, item.sfxVolume);
+    }
+}

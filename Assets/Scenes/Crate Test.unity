@@ -138,6 +138,9 @@ GameObject:
   - component: {fileID: 317271933}
   - component: {fileID: 317271934}
   - component: {fileID: 317271935}
+  - component: {fileID: 317271936}
+  - component: {fileID: 317271938}
+  - component: {fileID: 317271937}
   m_Layer: 3
   m_Name: Player
   m_TagString: Untagged
@@ -626,6 +629,59 @@ MonoBehaviour:
   volumeVariation: 0.15
   pitchRange: {x: 0.92, y: 1.08}
   minInterval: 0.05
+--- !u!114 &317271936
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 317271923}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 53418572d274fef459437903f6d68ed9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  interactKey: 101
+  interactRange: 1
+  crateMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  scanInterval: 0.05
+  actionLabel: Open
+--- !u!114 &317271937
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 317271923}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ec9144d102753444eb17627059a007a8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  slotCount: 8
+  slots: []
+  enableQuickEat: 1
+--- !u!114 &317271938
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 317271923}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f08a6a91a096ead478b5d516854a7ea2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  maxHunger: 100
+  decayPerSecond: 5
+  starveDamage: 2
+  starveInterval: 2
+  onHungerChanged:
+    m_PersistentCalls:
+      m_Calls: []
 --- !u!1 &519420028
 GameObject:
   m_ObjectHideFlags: 0
@@ -1439,6 +1495,8 @@ MonoBehaviour:
   roundedSprite: {fileID: 0}
   uiScale: 1.6
   playerHealth: {fileID: 0}
+  inventory: {fileID: 0}
+  hunger: {fileID: 0}
   iconBackpack: {fileID: 21300000, guid: 696997c6174aecb4fb9ede343ecedd6a, type: 3}
   iconShop: {fileID: 21300000, guid: d42802a96d968a14c932670008ce5789, type: 3}
   iconSkills: {fileID: 21300000, guid: 59cc6663d1e9a014fa47ed8db7d3d591, type: 3}
@@ -1458,6 +1516,7 @@ MonoBehaviour:
   iconLeaderboard: {fileID: 21300000, guid: 430aa7dd92214524686a4faa66a37afe, type: 3}
   iconMap: {fileID: 21300000, guid: 45ca417fe18ca384eba57daf8c28c3b0, type: 3}
   iconMedals: {fileID: 21300000, guid: 99ed6dd3770c532488bc56c4aa456555, type: 3}
+  iconOptions: {fileID: 0}
   coins: 1250
   heartsFull: 4
   weapons:
