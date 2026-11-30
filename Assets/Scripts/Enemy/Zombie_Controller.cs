@@ -7,6 +7,8 @@ using UnityEngine;
 /// Animasi idle / walk / attack, masing-masing 8 arah, diatur di Inspector seperti Player_Movement
 /// (satu slot per arah: drag PNG sheet, frames terisi otomatis).
 ///
+/// Saat Zombie_Health.IsStunned: zombie diam total (tidak mengejar, tidak menyerang).
+///
 /// Pasang cepat: isi daftar "Sheets Untuk Auto Assign" dengan semua PNG
 /// (idle_*, walk_*, attack_*), lalu klik kanan komponen > "Auto Assign dari Daftar Sheet".
 /// </summary>
@@ -216,6 +218,14 @@ public class Zombie_Controller : MonoBehaviour
     private void Update()
     {
         if (state == State.Dead) return;
+
+        // Stun: berhenti total, serangan yang sedang berjalan dibatalkan
+        if (health.IsStunned)
+        {
+            state = State.Idle;
+            UpdateAnimation();
+            return;
+        }
 
         if (target == null)
         {

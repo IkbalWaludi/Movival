@@ -16,6 +16,7 @@ using UnityEngine.InputSystem;
 /// lalu klik kanan komponen > "Auto Assign dari Daftar Sheet".
 ///
 /// Event OnRunFrame(frameIndex) aktif tiap frame animasi lari berganti (dipakai Player_Footsteps).
+/// SetDashing(true) dipakai Player_Combat: input gerak dimatikan, animasi run tetap main.
 /// </summary>
 public class Player_Movement : MonoBehaviour
 {
@@ -138,6 +139,7 @@ public class Player_Movement : MonoBehaviour
     // ===== Info dari luar =====
     public Dir CurrentFacing => facing;
     public bool IsMoving => isMoving;
+    public bool IsDashing => dashing;
 
     /// <summary>
     /// Dipanggil setiap frame animasi LARI berganti (parameter = index frame yang baru tampil, mulai dari 0).
@@ -151,6 +153,7 @@ public class Player_Movement : MonoBehaviour
 
     private Vector2 moveInput;
     private bool isMoving;
+    private bool dashing;
     private Dir facing;
 
     private SpriteAnim currentAnim;
@@ -181,7 +184,7 @@ public class Player_Movement : MonoBehaviour
         UpdateAnimation();
 
         // Tanpa Rigidbody2D: gerak langsung lewat transform
-        if (rb == null && isMoving)
+        if (rb == null && isMoving && !dashing)
         {
             transform.position += (Vector3)(moveInput * moveSpeed * Time.deltaTime);
         }
@@ -190,7 +193,7 @@ public class Player_Movement : MonoBehaviour
     private void FixedUpdate()
     {
         // Dengan Rigidbody2D: gerak lewat physics
-        if (rb != null && isMoving)
+        if (rb != null && isMoving && !dashing)
         {
             rb.MovePosition(rb.position + moveInput * moveSpeed * Time.fixedDeltaTime);
         }
@@ -200,6 +203,15 @@ public class Player_Movement : MonoBehaviour
 
     private void ReadMovement()
     {
+        // Saat dash: gerak dipegang Player_Combat. Input diabaikan, animasi run tetap main,
+        // arah hadap diatur lewat SetFacing.
+        if (dashing)
+        {
+            moveInput = Vector2.zero;
+            isMoving = true;
+            return;
+        }
+
         Vector2 input = canMove ? ReadInput() : Vector2.zero;
 
         if (!allowVerticalMove) input.y = 0f;
@@ -426,6 +438,13 @@ public class Player_Movement : MonoBehaviour
     public void SetCanMove(bool value)
     {
         canMove = value;
+    }
+
+    /// <summary>Dipakai Player_Combat: true = gerak dipegang script lain (dash), animasi run tetap main.</summary>
+    public void SetDashing(bool on)
+    {
+        dashing = on;
+        if (on) moveInput = Vector2.zero;
     }
 
     // ===== Editor: isi frames otomatis =====

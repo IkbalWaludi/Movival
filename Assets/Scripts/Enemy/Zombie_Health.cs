@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-// Health zombie: damage, efek kena pukul, health bar di atas kepala, mati lalu memudar.
+// Health zombie: damage, efek kena pukul, stun, health bar di atas kepala, mati lalu memudar.
 public class Zombie_Health : MonoBehaviour, IDamageable
 {
     [Header("Health")]
@@ -11,6 +11,9 @@ public class Zombie_Health : MonoBehaviour, IDamageable
     public Color hitColor = new Color(1f, 0.4f, 0.4f, 1f);
     public float hitFlashTime = 0.1f;
     public float knockbackDistance = 0.15f;  // dorongan kecil menjauh dari penyerang
+
+    [Header("Stun")]
+    public Color stunColor = new Color(0.6f, 0.8f, 1f, 1f);   // warna zombie selama stun
 
     [Header("Saat mati")]
     public float fadeDelay = 1f;             // diam dulu sebelum memudar
@@ -27,6 +30,9 @@ public class Zombie_Health : MonoBehaviour, IDamageable
     public int CurrentHealth { get; private set; }
     public bool IsDead { get; private set; }
 
+    /// <summary>True selama zombie sedang stun (tidak bergerak / menyerang).</summary>
+    public bool IsStunned => !IsDead && Time.time < stunUntil;
+
     public event Action<int, int> HealthChanged;   // (sekarang, maksimum)
     public event Action<Vector2> Damaged;          // posisi penyerang
     public event Action Died;
@@ -34,6 +40,7 @@ public class Zombie_Health : MonoBehaviour, IDamageable
     SpriteRenderer sr;
     Color baseColor = Color.white;
     float flashUntil;
+    float stunUntil;
     float deathTime;
 
     static Sprite barSprite;
@@ -67,10 +74,12 @@ public class Zombie_Health : MonoBehaviour, IDamageable
             return;
         }
 
-        if (sr != null && flashUntil > 0f && Time.time >= flashUntil)
+        if (sr != null)
         {
-            flashUntil = 0f;
-            sr.color = baseColor;
+            if (flashUntil > 0f && Time.time >= flashUntil) flashUntil = 0f;
+
+            // Selama tidak sedang flash kena pukul: warna stun atau warna asli
+            if (flashUntil <= 0f) sr.color = IsStunned ? stunColor : baseColor;
         }
     }
 
@@ -107,6 +116,13 @@ public class Zombie_Health : MonoBehaviour, IDamageable
         if (Damaged != null) Damaged(hitFrom);
 
         if (CurrentHealth <= 0) Die();
+    }
+
+    /// <summary>Bikin zombie stun selama [duration] detik. Stun yang lebih lama menggantikan yang lebih pendek.</summary>
+    public void Stun(float duration)
+    {
+        if (IsDead || duration <= 0f) return;
+        stunUntil = Mathf.Max(stunUntil, Time.time + duration);
     }
 
     void Die()
@@ -169,4 +185,7 @@ public class Zombie_Health : MonoBehaviour, IDamageable
 
     [ContextMenu("Test: kena 10 damage")]
     void TestDamage() { TakeDamage(10, (Vector2)transform.position + Vector2.left); }
+
+    [ContextMenu("Test: stun 2 detik")]
+    void TestStun() { Stun(2f); }
 }

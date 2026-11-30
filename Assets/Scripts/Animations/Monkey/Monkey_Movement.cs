@@ -14,6 +14,9 @@ using UnityEngine.UI;
 /// - Arah sprite tidak berkedip-kedip di batas antar arah (hysteresis).
 /// - Opsional: menghindari rintangan (isi Obstacle Mask).
 ///
+/// SetOverride(true) dipakai Monkey_Combat: AI follow berhenti, gerak dipegang script lain (dash),
+/// animasi run tetap main.
+///
 /// Pasang cepat: isi daftar "Sheets Untuk Auto Assign" dengan semua PNG (idle_* dan run_*),
 /// lalu klik kanan komponen > "Auto Assign dari Daftar Sheet".
 /// Target: drag player ke field Target, atau beri Tag "Player" pada player (dicari otomatis).
@@ -187,6 +190,7 @@ public class Monkey_Movement : MonoBehaviour
     public Dir CurrentFacing => facing;
     public bool IsMoving => isRunning;
     public bool IsFollowing => following;
+    public bool IsOverridden => overridden;
     public Vector2 Velocity => velocity;
 
     // ===== State internal =====
@@ -201,6 +205,7 @@ public class Monkey_Movement : MonoBehaviour
     private Vector2 velocity;
     private Vector2 moveDir;
     private bool following;
+    private bool overridden;
     private float reactionTimer = -1f;
     private float noiseSeed;
     private float findTimer;
@@ -237,6 +242,14 @@ public class Monkey_Movement : MonoBehaviour
 
     private void Update()
     {
+        // Dipegang script lain (dash Monkey_Combat): AI & gerak berhenti, animasi run tetap main
+        if (overridden)
+        {
+            isRunning = true;
+            UpdateAnimation(followSpeed);
+            return;
+        }
+
         ResolveTarget();
 
         bool hasTarget = target != null;
@@ -660,6 +673,22 @@ public class Monkey_Movement : MonoBehaviour
     public void SetFacing(Dir d)
     {
         facing = d;
+    }
+
+    /// <summary>
+    /// Dipakai Monkey_Combat: true = AI follow berhenti dan gerak dipegang script lain (dash).
+    /// false = monyet kembali mengikuti player seperti biasa.
+    /// </summary>
+    public void SetOverride(bool on)
+    {
+        overridden = on;
+        if (on)
+        {
+            velocity = Vector2.zero;
+            moveDir = Vector2.zero;
+            following = false;
+            reactionTimer = -1f;
+        }
     }
 
     // ===================== GIZMOS =====================

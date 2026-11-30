@@ -664,6 +664,20 @@ MonoBehaviour:
   slotCount: 8
   slots: []
   enableQuickEat: 1
+  monkeyHealth: {fileID: 0}
+  monkeyHunger: {fileID: 0}
+  monkeyThirst: {fileID: 0}
+  feedFx:
+    itemSize: 0.45
+    startScale: 0.2
+    popHeight: 0.5
+    popTime: 0.25
+    flyTime: 0.6
+    arcHeight: 0.6
+    endScale: 0.6
+    arriveTime: 0.18
+    arrivePunch: 1.35
+    sortingOrderOffset: 10
 --- !u!114 &317271938
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1631,6 +1645,7 @@ MonoBehaviour:
   pickupArcHeight: 30
   pickupEndScale: 0.6
   backpackPunchScale: 1.5
+  closeMenuOnFeed: 1
   coins: 1250
   heartsFull: 4
   weapons:
