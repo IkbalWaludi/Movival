@@ -736,12 +736,15 @@ MonoBehaviour:
     m_Bits: 4294967295
   cam: {fileID: 519420031}
   dashSpeed: 18
-  stopDistance: 0.7
+  stopDistance: 0.1
+  hitGap: 0.15
+  fallbackGap: 0.35
   maxDashTime: 0.5
   cooldown: 0.35
   normalDamage: 1
   stunnedDamage: 2
   blockWhenPointerOverUI: 1
+  debugLog: 0
 --- !u!1 &519420028
 GameObject:
   m_ObjectHideFlags: 0

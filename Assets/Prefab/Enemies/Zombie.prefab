@@ -15,7 +15,7 @@ GameObject:
   - component: {fileID: 5571515925708434383}
   - component: {fileID: 6352366621524892361}
   - component: {fileID: 133569859150237488}
-  m_Layer: 0
+  m_Layer: 6
   m_Name: Zombie
   m_TagString: Untagged
   m_Icon: {fileID: 0}
