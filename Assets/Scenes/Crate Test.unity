@@ -677,7 +677,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   maxHunger: 100
-  decayPerSecond: 5
+  decayPerSecond: 1
   starveDamage: 2
   starveInterval: 2
   onHungerChanged:
@@ -696,7 +696,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   maxThirst: 100
-  decayPerSecond: 5
+  decayPerSecond: 2
   dehydrationDamage: 2
   dehydrationInterval: 2.5
   onThirstChanged:
@@ -1180,6 +1180,10 @@ GameObject:
   - component: {fileID: 858066489}
   - component: {fileID: 858066492}
   - component: {fileID: 858066493}
+  - component: {fileID: 858066497}
+  - component: {fileID: 858066496}
+  - component: {fileID: 858066495}
+  - component: {fileID: 858066494}
   m_Layer: 0
   m_Name: Monkey
   m_TagString: Untagged
@@ -1482,6 +1486,90 @@ MonoBehaviour:
   precision: 100
   orderOffset: 0
   isStatic: 0
+--- !u!114 &858066494
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 858066488}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1e3910902434aad4389963bd20b7003f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  health: {fileID: 858066497}
+  hunger: {fileID: 858066496}
+  thirst: {fileID: 858066495}
+  offset: {x: 0, y: 0.65}
+  barSize: {x: 0.6, y: 0.05}
+  spacing: 0.03
+  hideWhenAllFull: 1
+  healthColor: {r: 0.9, g: 0.25, b: 0.25, a: 1}
+  hungerColor: {r: 0.95, g: 0.6, b: 0.15, a: 1}
+  thirstColor: {r: 0.3, g: 0.65, b: 0.95, a: 1}
+  backColor: {r: 0, g: 0, b: 0, a: 0.6}
+--- !u!114 &858066495
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 858066488}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 13e23153b442bd14f8baef8c97b4db51, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  maxThirst: 100
+  decayPerSecond: 0.4
+  dehydrationDamage: 2
+  dehydrationInterval: 2.5
+  onThirstChanged:
+    m_PersistentCalls:
+      m_Calls: []
+--- !u!114 &858066496
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 858066488}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 76c441f4e6a7c31499cd41763e026097, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  maxHunger: 100
+  decayPerSecond: 0.3
+  starveDamage: 2
+  starveInterval: 2
+  onHungerChanged:
+    m_PersistentCalls:
+      m_Calls: []
+--- !u!114 &858066497
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 858066488}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e7f2cf3112c81a4448b426724d313a7f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  maxHealth: 50
+  invulnerableTime: 0.5
+  flashColor: {r: 1, g: 0.35, b: 0.35, a: 1}
+  flashDuration: 0.12
+  disableOnDeath: []
+  onHealthChanged:
+    m_PersistentCalls:
+      m_Calls: []
+  onDied:
+    m_PersistentCalls:
+      m_Calls: []
 --- !u!1 &1034817701
 GameObject:
   m_ObjectHideFlags: 0
@@ -1531,6 +1619,7 @@ MonoBehaviour:
   iconSlotAccessory: {fileID: 0}
   iconSlotWeapon: {fileID: 0}
   iconSlotFood: {fileID: 0}
+  iconSlotDrink: {fileID: 0}
   iconSlotCombo: {fileID: 0}
   iconEncyclopedia: {fileID: 21300000, guid: cf4ba69482c7a624a9332f594336d9bb, type: 3}
   iconEnemy: {fileID: 21300000, guid: c2c6063315d6f4941a1c47485d744f0c, type: 3}
@@ -1538,6 +1627,10 @@ MonoBehaviour:
   iconMap: {fileID: 21300000, guid: 45ca417fe18ca384eba57daf8c28c3b0, type: 3}
   iconMedals: {fileID: 21300000, guid: 99ed6dd3770c532488bc56c4aa456555, type: 3}
   iconOptions: {fileID: 0}
+  pickupFlyTime: 0.5
+  pickupArcHeight: 30
+  pickupEndScale: 0.6
+  backpackPunchScale: 1.5
   coins: 1250
   heartsFull: 4
   weapons:

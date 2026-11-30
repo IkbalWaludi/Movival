@@ -1,11 +1,22 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text;
 using UnityEngine;
 
 /// <summary>
 /// Di prefab crate (bersama Crate_Openable). Berlangganan event Crate_Openable.Opened,
 /// lalu memberi loot ke Player_Inventory milik pembuka crate.
-/// Setelah diundi, total jumlah dipaksa >= Guaranteed Amount dan <= Max Amount.
+///
+/// Undian bertingkat, semuanya memakai persentase seperti Ground_Generator
+/// (total tidak harus 100, otomatis dinormalkan):
+///   1. Apakah crate ada isinya?            -> Loot Chance Percent
+///   2. Kalau ada: berapa banyak item?      -> Count Options (1 item x%, 2 item y%, ...)
+///   3. Item apa saja yang muncul?          -> Drops (bobot persen per item)
+///
+/// Tiap undian berdiri sendiri, jadi hasilnya mengikuti persentase secara rata-rata
+/// (satu crate bisa meleset dari persentase).
+///
 /// Tiap item yang masuk memunculkan ikon yang jatuh di tanah (Loot_Drop_Fx), lalu meluncur ke Backpack.
 /// Crate_Openable.Open() tidak diubah.
 /// </summary>
@@ -17,23 +28,36 @@ public class Crate_Loot : MonoBehaviour
     public class Drop
     {
         public Item_Data item;
-        [Min(1)] public int min = 1;
-        [Min(1)] public int max = 1;
-        [Tooltip("Peluang drop ini, dihitung sendiri-sendiri (0-1).")]
-        [Range(0f, 1f)] public float chance = 0.5f;
+        [Tooltip("Bobot item ini (%) saat memilih item apa yang muncul. Total tidak harus 100, otomatis dinormalkan.")]
+        [Range(0f, 100f)] public float percent = 10f;
     }
 
-    [Tooltip("Tiap entri diundi terpisah. Contoh: Apple 60% x1-2, Meat 25% x1.")]
+    [Serializable]
+    public class CountOption
+    {
+        [Tooltip("Jumlah item total dalam satu crate.")]
+        [Min(1)] public int amount = 1;
+        [Tooltip("Peluang crate berisi sejumlah ini (%). Total tidak harus 100, otomatis dinormalkan.")]
+        [Range(0f, 100f)] public float percent = 10f;
+    }
+
+    [Header("1. Apakah crate ada isinya?")]
+    [Tooltip("Peluang crate berisi sesuatu (%). 100 = selalu ada isi, 0 = selalu kosong.")]
+    [Range(0f, 100f)] public float lootChancePercent = 75f;
+
+    [Header("2. Berapa banyak item? (kalau ada isinya)")]
+    [Tooltip("Contoh: 1 item 50%, 2 item 30%, 3 item 15%, 4 item 5%. Mau selalu tepat 2 item? Isi satu opsi saja: Amount 2.")]
+    public List<CountOption> countOptions = new List<CountOption>
+    {
+        new CountOption { amount = 1, percent = 50f },
+        new CountOption { amount = 2, percent = 30f },
+        new CountOption { amount = 3, percent = 15f },
+        new CountOption { amount = 4, percent = 5f },
+    };
+
+    [Header("3. Item apa yang muncul?")]
+    [Tooltip("Tiap item yang keluar dipilih menurut bobot persen ini. Item yang sama boleh keluar berkali-kali.")]
     public List<Drop> drops = new List<Drop>();
-
-    [Tooltip("Kalau tidak ada satu pun yang lolos undian, paksa satu drop (sama dengan Guaranteed Amount = 1).")]
-    public bool guaranteeAtLeastOne = false;
-
-    [Header("Batas jumlah (total semua item per crate)")]
-    [Tooltip("Minimal total item yang PASTI didapat. Kalau undian kurang, sisanya ditambah acak dari daftar Drops (condong ke Chance tinggi). 0 = nonaktif.")]
-    [Min(0)] public int guaranteedAmount = 0;
-    [Tooltip("Maksimal total item yang muncul dari satu crate. Kalau undian lebih, dikurangi acak. 0 = tanpa batas.")]
-    [Min(0)] public int maxAmount = 0;
 
     [Header("Efek pickup")]
     public bool playPickupFx = true;
@@ -41,6 +65,11 @@ public class Crate_Loot : MonoBehaviour
     [Min(0f)] public float fxStagger = 0.12f;
     [Tooltip("Pengaturan ikon item saat keluar dari crate: ukuran, ketinggian awal, lontaran, pantulan, diam, bayangan.")]
     public Loot_Drop_Fx.Settings dropFx = new Loot_Drop_Fx.Settings();
+
+    [Header("Info")]
+    [Tooltip("Hasil persentase setelah dinormalkan (hanya informasi, terisi otomatis).")]
+    [TextArea(4, 16)]
+    [SerializeField] private string infoPersentaseEfektif;
 
     class Result { public Item_Data item; public int amount; }
 
@@ -57,8 +86,21 @@ public class Crate_Loot : MonoBehaviour
         if (openable != null) openable.Opened -= OnOpened;
     }
 
+    // =====================================================
+    // BUKA CRATE
+    // =====================================================
     void OnOpened(Crate_Openable crate, GameObject opener)
     {
+        // 1) apakah ada isinya?
+        if (!RollHasLoot()) return;
+
+        var valid = drops.Where(d => d != null && d.item != null).ToList();
+        if (valid.Count == 0)
+        {
+            Debug.LogWarning("[Crate_Loot] Daftar Drops kosong. Tidak ada yang bisa dikeluarkan.", this);
+            return;
+        }
+
         Player_Inventory inv = null;
         if (opener != null) inv = opener.GetComponentInParent<Player_Inventory>();
         if (inv == null) inv = FindFirstObjectByType<Player_Inventory>();
@@ -68,38 +110,14 @@ public class Crate_Loot : MonoBehaviour
             return;
         }
 
-        // 1) undi tiap entri
+        // 2) berapa banyak item?
+        int count = RollItemCount();
+
+        // 3) item apa saja? (tiap item diundi menurut bobot persen)
+        float[] itemWeight = Normalize(valid.Select(d => d.percent).ToArray());
         var results = new List<Result>();
-        foreach (var d in drops)
-        {
-            if (d == null || d.item == null) continue;
-            if (UnityEngine.Random.value > d.chance) continue;
-            AddResult(results, d.item, UnityEngine.Random.Range(d.min, Mathf.Max(d.min, d.max) + 1));
-        }
-
-        // 2) paksa minimal
-        int minTotal = Mathf.Max(guaranteedAmount, guaranteeAtLeastOne ? 1 : 0);
-        if (maxAmount > 0) minTotal = Mathf.Min(minTotal, maxAmount);
-
-        var valid = drops.FindAll(x => x != null && x.item != null);
-        int total = Total(results);
-        while (total < minTotal && valid.Count > 0)
-        {
-            AddResult(results, PickWeighted(valid).item, 1);
-            total++;
-        }
-
-        // 3) batasi maksimal
-        if (maxAmount > 0)
-        {
-            while (total > maxAmount && results.Count > 0)
-            {
-                int i = UnityEngine.Random.Range(0, results.Count);
-                results[i].amount--;
-                total--;
-                if (results[i].amount <= 0) results.RemoveAt(i);
-            }
-        }
+        for (int i = 0; i < count; i++)
+            AddResult(results, valid[RollWeighted(itemWeight)].item, 1);
 
         // 4) masukkan ke inventory + ikon item jatuh di tanah (satu ikon per item yang berhasil masuk)
         Vector3 ground; float crateHeight; int layerId, order;
@@ -119,32 +137,61 @@ public class Crate_Loot : MonoBehaviour
         }
     }
 
+    // =====================================================
+    // UNDIAN
+    // =====================================================
+    bool RollHasLoot()
+    {
+        float p = Mathf.Clamp(lootChancePercent, 0f, 100f);
+        if (p <= 0f) return false;
+        if (p >= 100f) return true;
+
+        float[] w = { p / 100f, 1f - p / 100f };   // [0] = ada isi, [1] = kosong
+        return RollWeighted(w) == 0;
+    }
+
+    int RollItemCount()
+    {
+        var valid = countOptions.Where(o => o != null && o.amount >= 1).ToList();
+        if (valid.Count == 0) return 1;
+
+        float[] w = Normalize(valid.Select(o => o.percent).ToArray());
+        return valid[RollWeighted(w)].amount;
+    }
+
+    /// <summary>Bobot dinormalkan jadi total 1. Total 0 = pembagian rata (sama seperti Ground_Generator).</summary>
+    static float[] Normalize(float[] raw)
+    {
+        float total = 0f;
+        for (int i = 0; i < raw.Length; i++) total += Mathf.Max(0f, raw[i]);
+
+        var w = new float[raw.Length];
+        if (total <= 0.0001f)
+        {
+            for (int i = 0; i < w.Length; i++) w[i] = 1f / w.Length;
+            return w;
+        }
+        for (int i = 0; i < w.Length; i++) w[i] = Mathf.Max(0f, raw[i]) / total;
+        return w;
+    }
+
+    /// <summary>Pilih satu index menurut bobot (jumlah 1). Tiap undian mandiri.</summary>
+    static int RollWeighted(float[] weight)
+    {
+        float r = UnityEngine.Random.value, acc = 0f;
+        for (int k = 0; k < weight.Length; k++)
+        {
+            acc += weight[k];
+            if (r < acc) return k;
+        }
+        return weight.Length - 1;
+    }
+
     static void AddResult(List<Result> list, Item_Data item, int amount)
     {
         foreach (var r in list)
             if (r.item == item) { r.amount += amount; return; }
         list.Add(new Result { item = item, amount = amount });
-    }
-
-    static int Total(List<Result> list)
-    {
-        int n = 0;
-        foreach (var r in list) n += r.amount;
-        return n;
-    }
-
-    // Pilih drop acak, condong ke Chance tinggi (+0.05 supaya Chance 0 tetap punya peluang kecil)
-    static Drop PickWeighted(List<Drop> list)
-    {
-        float sum = 0f;
-        foreach (var d in list) sum += d.chance + 0.05f;
-        float roll = UnityEngine.Random.value * sum;
-        foreach (var d in list)
-        {
-            roll -= d.chance + 0.05f;
-            if (roll <= 0f) return d;
-        }
-        return list[list.Count - 1];
     }
 
     // Titik dasar crate (dunia), tinggi sprite, dan sorting-nya. Dihitung sebelum crate di-Destroy.
@@ -166,5 +213,73 @@ public class Crate_Loot : MonoBehaviour
             layerId = 0;
             order = 0;
         }
+    }
+
+    // =====================================================
+    // INFO & EDITOR
+    // =====================================================
+    void OnValidate()
+    {
+        UpdateInfo();
+    }
+
+    void UpdateInfo()
+    {
+        var sb = new StringBuilder();
+        float p = Mathf.Clamp(lootChancePercent, 0f, 100f);
+        sb.AppendLine("Ada isi: " + p.ToString("0.#") + "%   |   Kosong: " + (100f - p).ToString("0.#") + "%");
+
+        var cv = countOptions.Where(o => o != null && o.amount >= 1).ToList();
+        float avg = 1f;
+        sb.AppendLine();
+        if (cv.Count == 0)
+        {
+            sb.AppendLine("Jumlah item: tidak ada opsi, selalu 1 item.");
+        }
+        else
+        {
+            float[] cw = Normalize(cv.Select(o => o.percent).ToArray());
+            sb.AppendLine("Jumlah item (kalau ada isi):");
+            avg = 0f;
+            for (int i = 0; i < cv.Count; i++)
+            {
+                sb.AppendLine("  " + cv[i].amount + " item: " + (cw[i] * 100f).ToString("0.#") + "%");
+                avg += cv[i].amount * cw[i];
+            }
+        }
+        sb.AppendLine("Rata-rata per crate: " + (avg * p / 100f).ToString("0.##") + " item");
+
+        var dv = drops.Where(d => d != null && d.item != null).ToList();
+        sb.AppendLine();
+        if (dv.Count == 0)
+        {
+            sb.AppendLine("Item: belum ada (isi Drops).");
+        }
+        else
+        {
+            float[] dw = Normalize(dv.Select(d => d.percent).ToArray());
+            sb.AppendLine("Item yang keluar:");
+            for (int i = 0; i < dv.Count; i++)
+                sb.AppendLine("  " + dv[i].item.itemName + ": " + (dw[i] * 100f).ToString("0.#") + "%");
+        }
+
+        infoPersentaseEfektif = sb.ToString().TrimEnd();
+    }
+
+    [ContextMenu("Normalkan Persentase jadi 100%")]
+    private void NormalizePercentages()
+    {
+        var cv = countOptions.Where(o => o != null && o.amount >= 1).ToList();
+        float ct = cv.Sum(o => Mathf.Max(0f, o.percent));
+        if (ct > 0.0001f) foreach (var o in cv) o.percent = Mathf.Max(0f, o.percent) / ct * 100f;
+
+        var dv = drops.Where(d => d != null && d.item != null).ToList();
+        float dt = dv.Sum(d => Mathf.Max(0f, d.percent));
+        if (dt > 0.0001f) foreach (var d in dv) d.percent = Mathf.Max(0f, d.percent) / dt * 100f;
+
+        UpdateInfo();
+#if UNITY_EDITOR
+        UnityEditor.EditorUtility.SetDirty(this);
+#endif
     }
 }
