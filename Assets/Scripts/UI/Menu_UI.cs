@@ -3,6 +3,7 @@
 // Tampilan UI + hati (health) yang terhubung ke Player_Health
 // + bar hunger (Player_Hunger) + bar thirst (Player_Thirst)
 // + isi Backpack > Food dan Backpack > Drink dari Player_Inventory
+//   (tombol Consume untuk Player dan Feed Monkey untuk Monkey)
 // + quickbar Food (X) dan Drink (V) yang menampilkan icon + jumlah item
 // + efek pickup item dari crate (bounce, diam, meluncur ke icon Backpack)
 // + halaman Options (volume Master / Music / SFX) yang terhubung ke Audio_Manager.
@@ -96,6 +97,10 @@ public class Menu_UI : MonoBehaviour
     [Range(0.2f, 1f)] public float pickupEndScale = 0.6f;
     [Tooltip("Seberapa besar ikon Backpack membesar saat item tiba.")]
     [Range(1.1f, 2f)] public float backpackPunchScale = 1.5f;
+
+    [Header("Feed Monkey")]
+    [Tooltip("Tutup menu setelah Feed Monkey, supaya animasi ikon dari player ke monyet terlihat (modal menutupi layar).")]
+    public bool closeMenuOnFeed = true;
 
     [Header("Data contoh (tampilan saja)")]
     public int coins = 1250;
@@ -816,7 +821,7 @@ public class Menu_UI : MonoBehaviour
 
     void FillItems(bool shop)
     {
-        // Backpack > Food / Drink: tampilkan isi inventory asli dengan tombol Eat / Drink
+        // Backpack > Food / Drink: tampilkan isi inventory asli dengan tombol Consume / Feed Monkey
         if (!shop && (slot == 2 || slot == 3) && inventory != null)
         {
             FillConsumables(slot == 3 ? Item_Type.Drink : Item_Type.Food);
@@ -843,12 +848,13 @@ public class Menu_UI : MonoBehaviour
         if (items.Count == 0) Label("Belum ada item di slot ini.", 12, cInkMuted, TextAlignmentOptions.Center, 40);
     }
 
-    // Backpack > Food / Drink: isi dari Player_Inventory, difilter menurut tipe item
+    // Backpack > Food / Drink: isi dari Player_Inventory, difilter menurut tipe item.
+    // Tiap kartu punya dua tombol: Consume (untuk Player) dan Feed Monkey (untuk Monkey).
     void FillConsumables(Item_Type type)
     {
         bool drink = type == Item_Type.Drink;
         Label("<color=#1e3a5f>" + (drink ? "Drink" : "Food") + "</color>   "
-              + (drink ? "Drink untuk minum  |  Hotkey V" : "Eat untuk makan  |  Hotkey X"), 13, cInkMuted);
+              + (drink ? "Consume = minum  |  Hotkey V" : "Consume = makan  |  Hotkey X"), 13, cInkMuted);
         bool any = false;
         for (int i = 0; i < inventory.slots.Count; i++)
         {
@@ -858,17 +864,28 @@ public class Menu_UI : MonoBehaviour
             int idx = i;
             var it = s.item;
             bool usable = inventory.CanUse(it);
+            bool canFeed = inventory.CanFeedMonkey(it);
+            Color grey = RGB(150, 165, 185);
             Card(it.itemName + "  <size=10>x" + s.count + "</size>", it.description, it.icon, it.color,
-                 it.StatsText, usable ? (drink ? "Drink" : "Eat") : "Full",
-                 usable ? (drink ? RGB(40, 160, 220) : RGB(26, 185, 128)) : RGB(150, 165, 185), false,
-                 () => { inventory.ConsumeAt(idx); });
+                 it.StatsText, usable ? "Consume" : "Full",
+                 usable ? (drink ? RGB(40, 160, 220) : RGB(26, 185, 128)) : grey, false,
+                 () => { inventory.ConsumeAt(idx); },
+                 canFeed ? "Feed Monkey" : (inventory.MonkeyAlive ? "Full" : "No Monkey"),
+                 canFeed ? RGB(255, 159, 69) : grey,
+                 () => { if (inventory.FeedMonkeyAt(idx) && closeMenuOnFeed) CloseModal(); });
         }
         if (!any) Label(drink ? "Belum ada minuman. Buka crate untuk mencarinya." : "Belum ada makanan. Buka crate untuk mencarinya.",
                         12, cInkMuted, TextAlignmentOptions.Center, 40);
     }
 
-    void Card(string name, string desc, Sprite icon, Color col, string stats, string btn, Color btnCol, bool eq, UnityAction click)
+    // Kartu item. Tombol kedua (btn2) opsional: kalau diisi, dua tombol ditumpuk di kanan kartu.
+    void Card(string name, string desc, Sprite icon, Color col, string stats, string btn, Color btnCol, bool eq, UnityAction click,
+              string btn2 = null, Color btn2Col = default(Color), UnityAction click2 = null)
     {
+        bool two = btn2 != null;
+        float textW = two ? 180f : 190f;
+        float btnW = two ? 104f : 86f;
+
         var card = Row(92, eq ? RGB(214, 246, 228) : RGB(240, 247, 255));
 
         var box = P(card.transform, "Ico", col, 3);
@@ -876,17 +893,28 @@ public class Menu_UI : MonoBehaviour
         Ico(box.transform, icon, string.IsNullOrEmpty(name) ? "?" : name.Substring(0, 1).ToUpper(), 6);
 
         var nm = T(card.transform, name + (eq ? "  <size=10><color=#0e8054>Equipped</color></size>" : ""), 14, cInk, TextAlignmentOptions.Left);
-        Place(nm.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(70, -8), new Vector2(190, 20));
+        Place(nm.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(70, -8), new Vector2(textW, 20));
         var ds = T(card.transform, desc, 11, cInkMuted, TextAlignmentOptions.TopLeft);
         ds.fontStyle = FontStyles.Normal; ds.overflowMode = TextOverflowModes.Ellipsis;
-        Place(ds.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(70, -30), new Vector2(190, 30));
+        Place(ds.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(70, -30), new Vector2(textW, 30));
         var st = T(card.transform, stats, 10, RGB(74, 102, 133), TextAlignmentOptions.Left);
-        Place(st.rectTransform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(70, 8), new Vector2(190, 16));
+        Place(st.rectTransform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(70, 8), new Vector2(textW, 16));
 
         var b = P(card.transform, "Btn", btnCol, 3);
-        Place(b.rectTransform, new Vector2(1, .5f), new Vector2(1, .5f), new Vector2(-10, 0), new Vector2(86, 34));
+        if (two)
+            Place(b.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-10, -8), new Vector2(btnW, 34));
+        else
+            Place(b.rectTransform, new Vector2(1, .5f), new Vector2(1, .5f), new Vector2(-10, 0), new Vector2(btnW, 34));
         T(b.transform, btn, 12, Color.white);
         B(b, click);
+
+        if (two)
+        {
+            var b2 = P(card.transform, "Btn2", btn2Col, 3);
+            Place(b2.rectTransform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-10, 8), new Vector2(btnW, 34));
+            T(b2.transform, btn2, 12, Color.white);
+            B(b2, click2);
+        }
     }
 
     void FillSkills()

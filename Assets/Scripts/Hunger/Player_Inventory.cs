@@ -8,7 +8,10 @@ using UnityEngine.InputSystem;
 /// <summary>
 /// Inventory player (slot + stack). Pasang di Player, bersama Player_Hunger, Player_Thirst, dan Player_Health.
 /// - Add(item, jumlah): dipakai Crate_Loot. Mengembalikan sisa yang tidak muat.
-/// - ConsumeAt(index): pakai item di slot itu (tombol "Eat"/"Drink" di Menu_UI).
+/// - ConsumeAt(index): pakai item di slot itu (tombol "Consume" di Menu_UI).
+/// - FeedMonkeyAt(index): beri item di slot itu ke Monkey (tombol "Feed Monkey" di Menu_UI).
+///   Item langsung berkurang, ikon melayang dari Player ke Monkey (Monkey_Feed_Fx), dan efeknya
+///   (hunger/thirst/HP monyet) diterapkan saat ikon tiba.
 /// - Hotkey: X = makan Food pertama yang berguna, V = minum Drink pertama yang berguna.
 ///   Tidak aktif saat player mati atau Menu_UI terbuka.
 /// </summary>
@@ -31,16 +34,29 @@ public class Player_Inventory : MonoBehaviour
     [Tooltip("Hotkey X (Food) dan V (Drink).")]
     public bool enableQuickEat = true;
 
+    [Header("Feed Monkey")]
+    [Tooltip("Kosong = dicari otomatis di scene (Monkey_Health). Hunger dan Thirst diambil dari GameObject yang sama.")]
+    public Monkey_Health monkeyHealth;
+    public Monkey_Hunger monkeyHunger;
+    public Monkey_Thirst monkeyThirst;
+    [Tooltip("Pengaturan animasi ikon melayang dari Player ke Monkey.")]
+    public Monkey_Feed_Fx.Settings feedFx = new Monkey_Feed_Fx.Settings();
+
     /// <summary>Isi inventory berubah (tambah / pakai).</summary>
     public event Action Changed;
     /// <summary>Item berhasil ditambah (item, jumlah). Bisa dipakai untuk toast "+1 Apple".</summary>
     public event Action<Item_Data, int> ItemAdded;
     /// <summary>Item dipakai (dimakan / diminum).</summary>
     public event Action<Item_Data> ItemConsumed;
+    /// <summary>Item diberikan ke Monkey (dipicu saat tombol ditekan, sebelum ikon tiba).</summary>
+    public event Action<Item_Data> ItemFedToMonkey;
 
     Player_Hunger hunger;
     Player_Thirst thirst;
     Player_Health health;
+
+    float nextMonkeySearch;
+    float feedBusyUntil;
 
     void Awake()
     {
@@ -173,6 +189,86 @@ public class Player_Inventory : MonoBehaviour
             if (!slots[i].IsEmpty && slots[i].item.type == type && CanUse(slots[i].item))
                 return ConsumeAt(i);
         return false;
+    }
+
+    // =====================================================
+    // BERI MAKAN / MINUM KE MONKEY
+    // =====================================================
+    /// <summary>Monkey ada di scene dan masih hidup.</summary>
+    public bool MonkeyAlive
+    {
+        get
+        {
+            ResolveMonkey();
+            return monkeyHealth != null && !monkeyHealth.IsDead;
+        }
+    }
+
+    /// <summary>Apakah item ini berguna untuk Monkey sekarang? (hunger, thirst, atau HP monyet belum penuh)</summary>
+    public bool CanFeedMonkey(Item_Data item)
+    {
+        if (item == null) return false;
+        if (health != null && health.IsDead) return false;
+        if (!MonkeyAlive) return false;
+
+        bool hungerUseful = monkeyHunger != null && item.hungerRestore > 0 && !monkeyHunger.IsFull;
+        bool thirstUseful = monkeyThirst != null && item.thirstRestore > 0 && !monkeyThirst.IsFull;
+        bool healUseful = item.healAmount > 0 && !monkeyHealth.IsFull;
+        return hungerUseful || thirstUseful || healUseful;
+    }
+
+    /// <summary>
+    /// Beri satu item di slot index ke Monkey. Item langsung berkurang; efeknya diterapkan saat
+    /// ikon (Monkey_Feed_Fx) tiba di Monkey. Return true kalau berhasil.
+    /// Selama ikon masih melayang, pemberian berikutnya ditolak (supaya tidak ada item terbuang).
+    /// </summary>
+    public bool FeedMonkeyAt(int index)
+    {
+        if (index < 0 || index >= slots.Count) return false;
+        if (Time.unscaledTime < feedBusyUntil) return false;
+        var s = slots[index];
+        if (s.IsEmpty || !CanFeedMonkey(s.item)) return false;
+
+        Item_Data item = s.item;
+        Monkey_Health mh = monkeyHealth;
+        Monkey_Hunger mhu = monkeyHunger;
+        Monkey_Thirst mt = monkeyThirst;
+
+        s.count--;
+        if (s.count <= 0) { s.item = null; s.count = 0; }
+
+        feedBusyUntil = Time.unscaledTime + feedFx.TotalTime + 0.05f;
+        Monkey_Feed_Fx.Spawn(item.icon, item.color, transform, mh.transform, feedFx,
+                             () => ApplyFeedToMonkey(item, mh, mhu, mt));
+
+        if (ItemFedToMonkey != null) ItemFedToMonkey(item);
+        if (Changed != null) Changed();
+        return true;
+    }
+
+    // Dipanggil saat ikon tiba di Monkey
+    void ApplyFeedToMonkey(Item_Data item, Monkey_Health mh, Monkey_Hunger mhu, Monkey_Thirst mt)
+    {
+        if (mh != null && !mh.IsDead)
+        {
+            if (mhu != null && item.hungerRestore > 0) mhu.Restore(item.hungerRestore);
+            if (mt != null && item.thirstRestore > 0) mt.Restore(item.thirstRestore);
+            if (item.healAmount > 0) mh.Heal(item.healAmount);
+        }
+        if (this != null) PlayUseSfx(item);
+    }
+
+    // Cari Monkey_Health (dibatasi 1x/detik kalau belum ketemu), lalu Hunger/Thirst di object yang sama
+    void ResolveMonkey()
+    {
+        if (monkeyHealth == null && Time.unscaledTime >= nextMonkeySearch)
+        {
+            nextMonkeySearch = Time.unscaledTime + 1f;
+            monkeyHealth = FindFirstObjectByType<Monkey_Health>();
+        }
+        if (monkeyHealth == null) return;
+        if (monkeyHunger == null) monkeyHunger = monkeyHealth.GetComponent<Monkey_Hunger>();
+        if (monkeyThirst == null) monkeyThirst = monkeyHealth.GetComponent<Monkey_Thirst>();
     }
 
     void PlayUseSfx(Item_Data item)
