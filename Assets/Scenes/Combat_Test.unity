@@ -502,7 +502,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 035af7a15e08eef4598b8574345bf2ec, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  maxHealth: 5
+  maxHealth: 1000
   invulnerableTime: 0.5
   flashColor: {r: 1, g: 0.35, b: 0.35, a: 1}
   flashDuration: 0.12
@@ -1064,6 +1064,112 @@ Tilemap:
     e31: 0
     e32: 0
     e33: 1
+--- !u!1 &610997059
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 610997061}
+  - component: {fileID: 610997060}
+  m_Layer: 0
+  m_Name: VFX
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &610997060
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 610997059}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a5049e97d23edb24e839087720cd4901, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  player: {fileID: 317271940}
+  monkey: {fileID: 858066498}
+  cam: {fileID: 519420031}
+  sortingOffset: 5
+  dashGhosts: 1
+  ghostInterval: 0.03
+  ghostLife: 0.25
+  playerGhostColor: {r: 0.47, g: 0.78, b: 1, a: 0.55}
+  monkeyGhostColor: {r: 1, g: 0.85, b: 0.4, a: 0.55}
+  dashDustCount: 8
+  dustColor: {r: 0.9, g: 0.94, b: 1, a: 0.7}
+  dustSize: 0.35
+  dustLife: 0.4
+  dashZoomOut: 0
+  hitZoomPunch: 0
+  punchRecoverSpeed: 0.1
+  zoomSmooth: 0.01
+  hitAnim:
+    sheet: {fileID: 2800000, guid: d954008ba01d7fc419962031b7633615, type: 3}
+    frames:
+    - {fileID: 774841785736996433, guid: d954008ba01d7fc419962031b7633615, type: 3}
+    - {fileID: -6282165518795503782, guid: d954008ba01d7fc419962031b7633615, type: 3}
+    - {fileID: -5068857517911294740, guid: d954008ba01d7fc419962031b7633615, type: 3}
+    - {fileID: 8634147334368082469, guid: d954008ba01d7fc419962031b7633615, type: 3}
+    fps: 16
+    size: 1.2
+    offset: {x: 0, y: 0}
+    randomRotate: 1
+    fadeTime: 0.1
+  destroyAnim:
+    sheet: {fileID: 2800000, guid: d2b10ed109de67e48877fff43159b325, type: 3}
+    frames:
+    - {fileID: -5623194428626525839, guid: d2b10ed109de67e48877fff43159b325, type: 3}
+    - {fileID: -2646800685242748869, guid: d2b10ed109de67e48877fff43159b325, type: 3}
+    - {fileID: -7811834608892705033, guid: d2b10ed109de67e48877fff43159b325, type: 3}
+    - {fileID: 8435826616607337010, guid: d2b10ed109de67e48877fff43159b325, type: 3}
+    - {fileID: 4403086585068172387, guid: d2b10ed109de67e48877fff43159b325, type: 3}
+    fps: 16
+    size: 3
+    offset: {x: 0, y: 0}
+    randomRotate: 1
+    fadeTime: 0.1
+  hitSparkCount: 8
+  sparkColor: {r: 1, g: 0.85, b: 0.5, a: 1}
+  sparkSize: 0.08
+  sparkSpeed: 3
+  showDamageNumber: 1
+  damageColor: {r: 1, g: 0.35, b: 0.27, a: 1}
+  stunnedDamageColor: {r: 1, g: 0.85, b: 0.2, a: 1}
+  damageFontSize: 4
+  damageRise: 0.9
+  damageLife: 0.7
+  monkeyDamageDisplay: 1
+  bouncy: 1
+  hitKick: 3.5
+  springStiffness: 180
+  springDamping: 10
+  dashSfx: {fileID: 0}
+  hitSfx: {fileID: 0}
+  destroySfx: {fileID: 0}
+  sfxVolume: 0.9
+  pitchVariation: 0.08
+--- !u!4 &610997061
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 610997059}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -0.6456481, y: -7.315155, z: 0.050675437}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &619394800
 GameObject:
   m_ObjectHideFlags: 0
@@ -2158,3 +2264,4 @@ SceneRoots:
   - {fileID: 1367674927}
   - {fileID: 735012816}
   - {fileID: 1980417600}
+  - {fileID: 610997061}
