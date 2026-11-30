@@ -334,3 +334,7 @@ MonoBehaviour:
     max: 1
     chance: 0.25
   guaranteeAtLeastOne: 0
+  guaranteedAmount: 1
+  maxAmount: 2
+  playPickupFx: 1
+  fxStagger: 0.12

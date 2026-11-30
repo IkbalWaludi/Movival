@@ -3,6 +3,8 @@
 // Tampilan UI + hati (health) yang terhubung ke Player_Health
 // + bar hunger (Player_Hunger) + bar thirst (Player_Thirst)
 // + isi Backpack > Food dan Backpack > Drink dari Player_Inventory
+// + quickbar Food (X) dan Drink (V) yang menampilkan icon + jumlah item
+// + efek pickup item dari crate (bounce, diam, meluncur ke icon Backpack)
 // + halaman Options (volume Master / Music / SFX) yang terhubung ke Audio_Manager.
 //
 // CARA PAKAI
@@ -17,6 +19,7 @@
 //    X (makan cepat) dan V (minum cepat) ditangani oleh Player_Inventory.
 //    Volume: tombol Menu > tile "Options".
 // ============================================================
+using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
@@ -73,6 +76,7 @@ public class Menu_UI : MonoBehaviour
     public Sprite iconSlotAccessory;
     public Sprite iconSlotWeapon;
     public Sprite iconSlotFood;
+    public Sprite iconSlotDrink;
     public Sprite iconSlotCombo;
 
     [Header("Icon Halaman Menu")]
@@ -82,6 +86,16 @@ public class Menu_UI : MonoBehaviour
     public Sprite iconMap;
     public Sprite iconMedals;
     public Sprite iconOptions;
+
+    [Header("Efek Pickup Item (fase meluncur ke Backpack)")]
+    [Tooltip("Pengaturan ikon saat keluar dari crate ada di Crate_Loot > Drop Fx.")]
+    [Min(0.1f)] public float pickupFlyTime = 0.5f;
+    [Tooltip("Tinggi lengkungan saat meluncur (px canvas).")]
+    public float pickupArcHeight = 30f;
+    [Tooltip("Skala ikon saat tiba di Backpack (1 = tidak mengecil).")]
+    [Range(0.2f, 1f)] public float pickupEndScale = 0.6f;
+    [Tooltip("Seberapa besar ikon Backpack membesar saat item tiba.")]
+    [Range(1.1f, 2f)] public float backpackPunchScale = 1.5f;
 
     [Header("Data contoh (tampilan saja)")]
     public int coins = 1250;
@@ -116,14 +130,18 @@ public class Menu_UI : MonoBehaviour
 
     // ---------- state tampilan ----------
     const int HeartCount = 5;
+    const float QuickbarW = 328f;        // 5 slot (ACC, Weapon, Food, Drink, Combo) + pembatas
     enum Tab { Backpack, Shop, Skills, Menu }
     Tab tab = Tab.Backpack;
-    int slot = 0;                        // 0 Weapon, 1 Accessory, 2 Food
+    int slot = 0;                        // 0 Weapon, 1 Accessory, 2 Food, 3 Drink
     string menuPage = null;
     int[] equipped = { 0, -1, -1, -1 };  // slot 0 Weapon, 1 Accessory, 2 Food, 3 Drink (Food/Drink dari inventory tidak memakai equip)
 
     /// <summary>True kalau modal HP sedang terbuka (dipakai Crate_Interaction dan Player_Inventory).</summary>
     public static bool IsOpen { get; private set; }
+
+    /// <summary>Instance aktif (dipakai Crate_Loot untuk memicu efek pickup).</summary>
+    public static Menu_UI Instance { get; private set; }
 
     RectTransform canvasRt, modal, content, slotBar, scrollRt;
     TextMeshProUGUI balanceText, coinText, timeText;
@@ -133,6 +151,18 @@ public class Menu_UI : MonoBehaviour
     readonly List<TextMeshProUGUI> slotTxts = new List<TextMeshProUGUI>();
     readonly List<RectTransform> bobbers = new List<RectTransform>();
     readonly List<Image> heartImgs = new List<Image>();
+
+    // ---------- backpack + quickbar consumable ----------
+    RectTransform backpackBtn, backpackIcon;
+    float punchStart = -10f;
+
+    class QuickSlotView
+    {
+        public GameObject baseVisual;    // icon / huruf bawaan slot
+        public Image itemIcon;           // icon item dari inventory
+        public TextMeshProUGUI count;
+    }
+    QuickSlotView foodSlot, drinkSlot;
 
     // ---------- koneksi health ----------
     UnityAction<int, int> healthListener;
@@ -219,6 +249,11 @@ public class Menu_UI : MonoBehaviour
     // =====================================================
     // BUILD
     // =====================================================
+    void Awake()
+    {
+        Instance = this;
+    }
+
     void Start()
     {
         var cgo = new GameObject("AFICanvas");
@@ -255,6 +290,7 @@ public class Menu_UI : MonoBehaviour
 
     void OnDestroy()
     {
+        if (Instance == this) Instance = null;
         IsOpen = false;
         DisconnectHealth();
         DisconnectSurvival();
@@ -306,6 +342,7 @@ public class Menu_UI : MonoBehaviour
 
         heartsFull = full;
         RefreshHearts();
+        RefreshQuickSlots(); // CanUse() bergantung pada HP
     }
 
     void OnPlayerDied()
@@ -318,7 +355,7 @@ public class Menu_UI : MonoBehaviour
     }
 
     // =====================================================
-    // KONEKSI KE Player_Hunger + Player_Inventory
+    // KONEKSI KE Player_Hunger + Player_Thirst + Player_Inventory
     // =====================================================
     void ConnectSurvival()
     {
@@ -357,6 +394,8 @@ public class Menu_UI : MonoBehaviour
         {
             Debug.LogWarning("[Menu_UI] Player_Inventory tidak ditemukan. Backpack > Food memakai data contoh.");
         }
+
+        RefreshQuickSlots();
     }
 
     void DisconnectSurvival()
@@ -375,6 +414,7 @@ public class Menu_UI : MonoBehaviour
         float r = max > 0 ? Mathf.Clamp01((float)current / max) : 0f;
         hungerFill.anchorMax = new Vector2(r, 1f);
         if (hungerText != null) hungerText.text = "Hunger " + current;
+        RefreshQuickSlots(); // CanUse() bergantung pada hunger penuh atau tidak
     }
 
     void OnThirstChanged(int current, int max)
@@ -383,10 +423,12 @@ public class Menu_UI : MonoBehaviour
         float r = max > 0 ? Mathf.Clamp01((float)current / max) : 0f;
         thirstFill.anchorMax = new Vector2(r, 1f);
         if (thirstText != null) thirstText.text = "Thirst " + current;
+        RefreshQuickSlots(); // CanUse() bergantung pada thirst penuh atau tidak
     }
 
     void OnInventoryChanged()
     {
+        RefreshQuickSlots();
         // Segarkan isi Backpack kalau modal sedang terbuka
         if (modal != null && modal.gameObject.activeSelf) Refresh();
     }
@@ -438,6 +480,7 @@ public class Menu_UI : MonoBehaviour
         holder.rectTransform.sizeDelta = new Vector2(56, 56);
         var icon = R("Ico", holder.transform); Stretch(icon);
         bobbers.Add(icon);
+        if (target == Tab.Backpack) { backpackBtn = holder.rectTransform; backpackIcon = icon; }
         if (s != null)
         {
             var i = icon.gameObject.AddComponent<Image>();
@@ -492,17 +535,18 @@ public class Menu_UI : MonoBehaviour
 
         // quickbar
         var qb = P(canvasRt, "Quickbar", cGlass, 5);
-        Place(qb.rectTransform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-16, 16), new Vector2(267, 74));
+        Place(qb.rectTransform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-16, 16), new Vector2(QuickbarW, 74));
         HL(qb.gameObject, 7, 10, 10, 10, 10, TextAnchor.MiddleCenter);
         MakeSlot(qb.transform, iconSlotAccessory, "A", "ACC", slotColors[1]);
         var div = P(qb.transform, "Divider", new Color(1, 1, 1, .28f)); div.rectTransform.sizeDelta = new Vector2(3, 54);
         MakeSlot(qb.transform, iconSlotWeapon, "W", "Z", slotColors[0]);
-        MakeSlot(qb.transform, iconSlotFood, "F", "X", slotColors[2]);
+        foodSlot = MakeConsumableSlot(qb.transform, iconSlotFood, "F", "X", slotColors[2]);
+        drinkSlot = MakeConsumableSlot(qb.transform, iconSlotDrink, "D", "V", slotColors[3]);
         MakeSlot(qb.transform, iconSlotCombo, "SP", "C", cLilac);
 
         // toggle kamera
         var stack = R("CamStack", canvasRt);
-        Place(stack, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-(16 + 267 + 8), 16), new Vector2(104, 74));
+        Place(stack, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-(16 + QuickbarW + 8), 16), new Vector2(104, 74));
         MakeToggle(stack, 0, iconCamLock, "L", "T", true);
         MakeToggle(stack, 40, iconAutoOrbit, "O", "R", false);
     }
@@ -515,6 +559,65 @@ public class Menu_UI : MonoBehaviour
         Stretch(k.rectTransform, 6, 0, 0, 3);
         B(slotImg, null);
     }
+
+    // Slot quickbar yang menampilkan icon + jumlah item consumable (Food = X, Drink = V).
+    // Susunan child: [0] icon/huruf bawaan, [1] ItemIcon, [2] label tombol, [3] jumlah.
+    QuickSlotView MakeConsumableSlot(Transform parent, Sprite s, string letter, string key, Color tint)
+    {
+        MakeSlot(parent, s, letter, key, tint);
+        var slotTr = parent.GetChild(parent.childCount - 1);
+
+        var v = new QuickSlotView();
+        v.baseVisual = slotTr.GetChild(0).gameObject;
+
+        var ir = R("ItemIcon", slotTr);
+        Stretch(ir, 7, 7, 7, 7);
+        v.itemIcon = ir.gameObject.AddComponent<Image>();
+        v.itemIcon.preserveAspect = true;
+        v.itemIcon.raycastTarget = false;
+        ir.SetSiblingIndex(1); // di bawah label tombol
+        ir.gameObject.SetActive(false);
+
+        v.count = T(slotTr, "", 12, Color.white, TextAlignmentOptions.BottomRight);
+        Stretch(v.count.rectTransform, 0, 3, 6, 0);
+        return v;
+    }
+
+    void RefreshQuickSlots()
+    {
+        UpdateQuickSlot(foodSlot, Item_Type.Food);
+        UpdateQuickSlot(drinkSlot, Item_Type.Drink);
+    }
+
+    // Menampilkan item yang akan dipakai hotkey (item berguna pertama; kalau tidak ada, item pertama bertipe itu)
+    void UpdateQuickSlot(QuickSlotView v, Item_Type type)
+    {
+        if (v == null) return;
+
+        Item_Data pick = null;
+        bool usable = false;
+        if (inventory != null)
+        {
+            foreach (var s in inventory.slots)
+            {
+                if (s.IsEmpty || s.item.type != type) continue;
+                bool u = inventory.CanUse(s.item);
+                if (pick == null || (u && !usable)) { pick = s.item; usable = u; }
+                if (usable) break;
+            }
+        }
+
+        bool show = pick != null && pick.icon != null;
+        v.itemIcon.gameObject.SetActive(show);
+        v.baseVisual.SetActive(!show);
+        if (show)
+        {
+            v.itemIcon.sprite = pick.icon;
+            v.itemIcon.color = usable ? Color.white : new Color(1, 1, 1, .45f); // pudar = belum berguna ("Full")
+        }
+        v.count.text = pick != null ? "x" + inventory.CountOf(pick) : "";
+    }
+
     void MakeToggle(RectTransform parent, float y, Sprite s, string letter, string key, bool on)
     {
         var img = P(parent, "Toggle" + key, cGlass, 3);
@@ -951,6 +1054,75 @@ public class Menu_UI : MonoBehaviour
     }
 
     // =====================================================
+    // EFEK PICKUP: fase terakhir. Ikon item (yang tadi jatuh di tanah dunia lewat Loot_Drop_Fx)
+    // diganti ikon UI di titik layar yang sama, lalu meluncur ke ikon Backpack dan membuatnya bounce.
+    // worldPos = posisi dunia item, worldSize = ukuran item di dunia (unit).
+    // =====================================================
+    public void FlyToBackpack(Sprite icon, Color color, Vector3 worldPos, float worldSize)
+    {
+        if (canvasRt == null) return;
+
+        Vector2 startLocal = Vector2.zero;
+        float sizePx = 48f;
+        var cam = Camera.main;
+        if (cam != null)
+        {
+            Vector3 sp = cam.WorldToScreenPoint(worldPos);
+            Vector3 sp2 = cam.WorldToScreenPoint(worldPos + Vector3.right * worldSize);
+            float canvasScale = Mathf.Max(0.0001f, canvasRt.lossyScale.x);
+            sizePx = Mathf.Max(16f, Mathf.Abs(sp2.x - sp.x) / canvasScale); // sama besar dengan item di layar
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRt, sp, null, out startLocal);
+        }
+        StartCoroutine(FlyRoutine(icon, color, startLocal, sizePx));
+    }
+
+    // Posisi ikon Backpack dalam koordinat lokal canvas (dihitung ulang tiap frame karena ikon bobbing)
+    Vector2 BackpackLocalPos()
+    {
+        if (backpackBtn == null) return Vector2.zero;
+        Vector2 sp = RectTransformUtility.WorldToScreenPoint(null, backpackBtn.position);
+        Vector2 local;
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRt, sp, null, out local);
+        return local;
+    }
+
+    IEnumerator FlyRoutine(Sprite icon, Color color, Vector2 start, float sizePx)
+    {
+        var fx = R("PickupFx", canvasRt);
+        fx.anchorMin = fx.anchorMax = new Vector2(.5f, .5f);
+        fx.pivot = new Vector2(.5f, .5f);
+        fx.sizeDelta = new Vector2(sizePx, sizePx);
+        fx.localPosition = new Vector3(start.x, start.y, 0f);
+        fx.localScale = Vector3.one;
+        fx.SetAsLastSibling();
+        if (icon != null)
+        {
+            var img = fx.gameObject.AddComponent<Image>();
+            img.sprite = icon; img.preserveAspect = true; img.raycastTarget = false;
+        }
+        else
+        {
+            var box = P(fx, "Fallback", color, 0);
+            Stretch(box.rectTransform);
+            box.raycastTarget = false;
+        }
+
+        // meluncur ke ikon Backpack (makin cepat)
+        for (float e = 0f; e < pickupFlyTime; e += Time.unscaledDeltaTime)
+        {
+            float t = e / pickupFlyTime;
+            float k = t * t;
+            Vector2 p = Vector2.Lerp(start, BackpackLocalPos(), k) + Vector2.up * (Mathf.Sin(t * Mathf.PI) * pickupArcHeight);
+            fx.localPosition = new Vector3(p.x, p.y, 0f);
+            fx.localScale = Vector3.one * Mathf.Lerp(1f, pickupEndScale, k);
+            yield return null;
+        }
+
+        Destroy(fx.gameObject);
+        punchStart = Time.unscaledTime; // backpack bounce + membesar (dianimasikan di Update)
+    }
+
+    // =====================================================
     // UPDATE: hotkey + animasi
     // =====================================================
     float clockT;
@@ -962,6 +1134,16 @@ public class Menu_UI : MonoBehaviour
             float p = ((t + 1.2f * i) % 3.6f) / 3.6f;
             bobbers[i].anchoredPosition = new Vector2(0, 4f * (0.5f - 0.5f * Mathf.Cos(2 * Mathf.PI * p)));
         }
+
+        // ikon Backpack membesar lalu bergetar kembali ke normal setiap item tiba
+        if (backpackIcon != null)
+        {
+            float pt = t - punchStart;
+            float sc = 1f;
+            if (pt < 0.9f) sc = 1f + (backpackPunchScale - 1f) * Mathf.Exp(-6f * pt) * Mathf.Cos(pt * 16f);
+            backpackIcon.localScale = Vector3.one * sc;
+        }
+
         for (int i = 0; i < heartImgs.Count; i++)
         {
             if (i >= heartsFull) { heartImgs[i].rectTransform.localScale = Vector3.one; continue; }
