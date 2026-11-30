@@ -1,6 +1,7 @@
 // ============================================================
 // Menu_UI.cs  -  Versi Unity (uGUI + TextMeshPro) dari UI "Gen-Z Phone Glass"
-// Tampilan UI + hati (health) yang terhubung ke Player_Health.
+// Tampilan UI + hati (health) yang terhubung ke Player_Health
+// + halaman Options (volume Master / Music / SFX) yang terhubung ke Audio_Manager.
 //
 // CARA PAKAI
 // 1. Import TMP Essentials (Window > TextMeshPro > Import TMP Essential Resources).
@@ -9,7 +10,9 @@
 //    - Rounded Sprite : sprite kotak bersudut bulat (Sprite Editor > atur Border = 9-slice).
 // 4. Drag object Player (yang punya Player_Health) ke field "Player Health".
 //    Kalau dikosongkan, script mencari otomatis lewat FindFirstObjectByType.
-// 5. Tekan Play. Hotkey: B = Backpack, N = Shop, K = Skills, E = Menu (Input Manager lama).
+// 5. Pastikan ada Audio_Manager di scene (untuk halaman Options > volume).
+// 6. Tekan Play. Hotkey: B = Backpack, N = Shop, K = Skills, E = Menu (Input Manager lama).
+//    Volume: tombol Menu > tile "Options".
 // ============================================================
 using System.Collections.Generic;
 using TMPro;
@@ -67,6 +70,7 @@ public class Menu_UI : MonoBehaviour
     public Sprite iconLeaderboard;
     public Sprite iconMap;
     public Sprite iconMedals;
+    public Sprite iconOptions;
 
     [Header("Data contoh (tampilan saja)")]
     public int coins = 1250;
@@ -516,7 +520,12 @@ public class Menu_UI : MonoBehaviour
         modal.gameObject.SetActive(true);
         Refresh();
     }
-    void CloseModal() { modal.gameObject.SetActive(false); }
+    void CloseModal()
+    {
+        modal.gameObject.SetActive(false);
+        // Simpan pengaturan volume setiap menu ditutup
+        if (Audio_Manager.Instance != null) Audio_Manager.Instance.SaveSettings();
+    }
 
     void Refresh()
     {
@@ -625,6 +634,71 @@ public class Menu_UI : MonoBehaviour
             Card(n[i], d[i], null, c[i], "Lv " + lv[i] + "/5", "Upgrade · " + (100 * (lv[i] + 1)), RGB(26, 185, 128), false, null);
     }
 
+    // =====================================================
+    // OPTIONS (volume)
+    // =====================================================
+    void FillOptions()
+    {
+        var am = Audio_Manager.Instance;
+        if (am == null)
+        {
+            Label("Audio_Manager tidak ada di scene.", 12, cInkMuted, TextAlignmentOptions.Center, 40);
+            return;
+        }
+
+        Label("VOLUME", 11, cInkMuted);
+        VolumeRow("Master", am.Master, v => am.SetMaster(v));
+        VolumeRow("Music", am.Music, v => am.SetMusic(v));
+        VolumeRow("SFX", am.Sfx, v => { am.SetSfx(v); am.PlayPreview(); });
+    }
+
+    // Satu baris: label + persen + slider 0..1. Tidak memanggil Refresh() saat digeser,
+    // supaya slider tidak ikut dihapus dan dibuat ulang.
+    void VolumeRow(string label, float value, UnityAction<float> onChange)
+    {
+        var row = Row(58, RGB(236, 244, 255));
+
+        var nm = T(row.transform, label, 13, cInk, TextAlignmentOptions.Left);
+        Place(nm.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(12, -8), new Vector2(200, 18));
+        var pct = T(row.transform, Mathf.RoundToInt(value * 100f) + "%", 12, cInkMuted, TextAlignmentOptions.Right);
+        Place(pct.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-12, -8), new Vector2(60, 18));
+
+        var sliderRt = R("Slider", row.transform);
+        Place(sliderRt, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 14), new Vector2(340, 22));
+
+        // jalur
+        var bg = P(sliderRt, "Track", RGB(190, 205, 225));
+        bg.rectTransform.anchorMin = new Vector2(0, .5f); bg.rectTransform.anchorMax = new Vector2(1, .5f);
+        bg.rectTransform.offsetMin = new Vector2(0, -4); bg.rectTransform.offsetMax = new Vector2(0, 4);
+
+        // isian
+        var fillArea = R("Fill Area", sliderRt);
+        fillArea.anchorMin = new Vector2(0, .5f); fillArea.anchorMax = new Vector2(1, .5f);
+        fillArea.offsetMin = new Vector2(10, -4); fillArea.offsetMax = new Vector2(-10, 4);
+        var fill = P(fillArea, "Fill", cPurple);
+        fill.rectTransform.anchorMin = Vector2.zero; fill.rectTransform.anchorMax = Vector2.one;
+        fill.rectTransform.offsetMin = fill.rectTransform.offsetMax = Vector2.zero;
+
+        // gagang
+        var handleArea = R("Handle Slide Area", sliderRt);
+        Stretch(handleArea, 10, 0, 10, 0);
+        var handle = P(handleArea, "Handle", Color.white, 2);
+        handle.rectTransform.sizeDelta = new Vector2(22, 22);
+
+        var s = sliderRt.gameObject.AddComponent<Slider>();
+        s.fillRect = fill.rectTransform;
+        s.handleRect = handle.rectTransform;
+        s.targetGraphic = handle;
+        s.direction = Slider.Direction.LeftToRight;
+        s.minValue = 0f; s.maxValue = 1f;
+        s.value = value; // set nilai awal SEBELUM listener dipasang
+        s.onValueChanged.AddListener(v =>
+        {
+            pct.text = Mathf.RoundToInt(v * 100f) + "%";
+            onChange(v);
+        });
+    }
+
     // ---------- MENU ----------
     struct MenuDef { public string id, name, desc; public Sprite icon; public Color tint; }
     MenuDef[] MenuDefs()
@@ -635,6 +709,7 @@ public class Menu_UI : MonoBehaviour
             new MenuDef { id="Leaderboard",  name="Leaderboard",  desc="Coin rankings",      icon=iconLeaderboard,  tint=cGold },
             new MenuDef { id="Map",          name="Map",          desc="World map",          icon=iconMap,          tint=cMint },
             new MenuDef { id="Medals",       name="Medals",       desc="Achievements",       icon=iconMedals,       tint=RGB(255,159,69) },
+            new MenuDef { id="Options",      name="Options",      desc="Audio settings",     icon=iconOptions,      tint=cPurple },
         };
     }
 
@@ -679,7 +754,11 @@ public class Menu_UI : MonoBehaviour
         var title = T(barRow, cur.name, 15, cInk, TextAlignmentOptions.Left);
         Stretch(title.rectTransform, 84, 0, 0, 0);
 
-        if (menuPage == "Leaderboard")
+        if (menuPage == "Options")
+        {
+            FillOptions();
+        }
+        else if (menuPage == "Leaderboard")
         {
             string[] who = { "Kamu", "Rina", "Dewa", "Sari" };
             int[] cn = { coins, 980, 640, 310 };

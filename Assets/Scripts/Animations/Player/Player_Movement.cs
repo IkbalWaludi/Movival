@@ -14,6 +14,8 @@ using UnityEngine.InputSystem;
 ///
 /// Pasang cepat: isi daftar "Sheets Untuk Auto Assign" dengan semua PNG (idle_* dan run_*),
 /// lalu klik kanan komponen > "Auto Assign dari Daftar Sheet".
+///
+/// Event OnRunFrame(frameIndex) aktif tiap frame animasi lari berganti (dipakai Player_Footsteps).
 /// </summary>
 public class Player_Movement : MonoBehaviour
 {
@@ -136,6 +138,12 @@ public class Player_Movement : MonoBehaviour
     // ===== Info dari luar =====
     public Dir CurrentFacing => facing;
     public bool IsMoving => isMoving;
+
+    /// <summary>
+    /// Dipanggil setiap frame animasi LARI berganti (parameter = index frame yang baru tampil, mulai dari 0).
+    /// Dipakai Player_Footsteps untuk memicu bunyi langkah kaki.
+    /// </summary>
+    public event System.Action<int> OnRunFrame;
 
     private SpriteRenderer spriteRenderer;
     private Image uiImage;
@@ -377,6 +385,9 @@ public class Player_Movement : MonoBehaviour
             timer -= delay;
             frameIndex = (frameIndex + 1) % currentAnim.frames.Length;
             ShowFrame();
+
+            // Beri tahu pendengar (mis. Player_Footsteps) bahwa frame lari baru tampil
+            if (isMoving && currentIsRun) OnRunFrame?.Invoke(frameIndex);
         }
     }
 
