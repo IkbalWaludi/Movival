@@ -3,72 +3,123 @@ using System.Collections;
 using UnityEngine;
 
 /// <summary>
-/// Serangan player: Klik Kiri -> dash ke zombie terdekat dari kursor, lalu memberi damage.
-/// Damage normal = 1; kalau zombie sedang stun = 2 (combo dengan Monkey_Combat).
-/// Pasang di Player (satu GameObject dengan Player_Movement).
-///
-/// Deteksi "sampai" memakai jarak antar-collider (bukan hanya jarak pivot),
-/// jadi dash dari atas ke bawah, samping, maupun bawah sama-sama mengenai.
+/// Basic attack player (port dari DashAimClient Roblox, "LOMPAT + PUKUL"):
+///  1) Klik Kiri -> player MELOMPAT ke zombie terdekat dari kursor, lintasan parabola dalam waktu TETAP.
+///  2) Mendarat -> langsung memukul (damage normal 1, atau 2 kalau zombie sedang stun).
+///  3) HOLD: diam sejenak; tombol gerak (setelah Hold Skip Min Time) memutus jeda.
+/// Semua angka bisa diatur di Inspector. Field yang juga diubah script lain (Upgrade_Manager) memakai nilai
+/// Inspector sebagai nilai awal, lalu naik selama game berjalan. Jump_Visual dan Jump_Trail ditambahkan otomatis.
 /// </summary>
 [RequireComponent(typeof(Player_Movement))]
+[RequireComponent(typeof(Jump_Visual))]
+[RequireComponent(typeof(Jump_Trail))]
 public class Player_Combat : MonoBehaviour
 {
+    // ---- Target (dibaca juga oleh Combat_Aim_Fx dan Upgrade_Manager) ----
     [Header("Target")]
-    [Tooltip("Hanya zombie dalam jarak ini dari player yang bisa jadi target dash.")]
-    [Min(0.5f)] public float targetRange = 6f;
-    [Tooltip("Kursor harus sedekat ini dengan zombie. 0 = tanpa batas (selalu ambil zombie terdekat kursor).")]
+    [Tooltip("Zombie hanya bisa diserang kalau jaraknya dari player tidak lebih dari ini. Juga diubah upgrade Attack Range.")]
+    [Min(0f)] public float targetRange = 4f;
+    [Tooltip("Zombie harus berada sedekat ini dari kursor untuk dibidik. 0 = tanpa batas.")]
     [Min(0f)] public float maxCursorDistance = 3f;
+    [Tooltip("Layer zombie yang bisa ditarget. Default: Everything.")]
     public LayerMask enemyMask = ~0;
     [Tooltip("Kosong = Camera.main.")]
     public Camera cam;
-
-    [Header("Dash")]
-    [Min(1f)] public float dashSpeed = 18f;
-    [Tooltip("Cadangan: dash dianggap sampai kalau jarak pivot sudah segini.")]
-    [Min(0.1f)] public float stopDistance = 0.7f;
-    [Tooltip("Dash dianggap sampai kalau jarak antar-collider sudah sekecil ini (utama).")]
-    [Min(0f)] public float hitGap = 0.15f;
-    [Tooltip("Kalau dash habis waktu / macet tapi collider masih sedekat ini, tetap kena.")]
-    [Min(0f)] public float fallbackGap = 0.35f;
-    [Tooltip("Batas waktu dash (kalau terhalang crate, dll).")]
-    [Min(0.1f)] public float maxDashTime = 0.5f;
-    [Min(0f)] public float cooldown = 0.35f;
-
-    [Header("Damage")]
-    public int normalDamage = 1;
-    public int stunnedDamage = 2;
-
-    [Header("Input")]
-    [Tooltip("Abaikan klik saat kursor di atas UI (tombol HUD / menu).")]
+    [Tooltip("Klik di atas UI tidak memicu serangan.")]
     public bool blockWhenPointerOverUI = true;
 
+    // ---- Lompat ----
+    [Header("Lompat")]
+    [Tooltip("Lama lompatan (detik). Tetap walau jaraknya beda. Makin kecil makin cepat (DASH_TIME Roblox).")]
+    [Min(0.05f)] public float jumpTime = 0.35f;
+    [Tooltip("Kecepatan dasar untuk upgrade Dash Speed: makin besar, lompat makin singkat. " +
+             "Waktu lompat = Jump Time x kecepatan awal / Dash Speed (minimal 0.15 detik).")]
+    [Min(0.1f)] public float dashSpeed = 6f;
+    [Tooltip("Tinggi puncak lompatan = jarak x faktor ini.")]
+    [Min(0f)] public float heightFactor = 0.2f;
+    [Tooltip("Batas bawah tinggi lompatan (unit dunia).")]
+    [Min(0f)] public float minHeight = 0.2f;
+    [Tooltip("Batas atas tinggi lompatan (unit dunia).")]
+    [Min(0f)] public float maxHeight = 0.55f;
+    [Tooltip("Jarak pivot player dari pivot zombie saat mendarat.")]
+    [Min(0f)] public float stopDistance = 0.7f;
+    [Tooltip("Gepeng saat mendarat (0.25 = 25%). 0 = tanpa gepeng.")]
+    [Range(0f, 0.6f)] public float landSquash = 0.25f;
+
+    // ---- Serangan ----
+    [Header("Serangan")]
+    [Tooltip("Damage pukulan normal. Juga diubah upgrade Player Damage.")]
+    [Min(0)] public int normalDamage = 1;
+    [Tooltip("Damage kalau zombie sedang stun (combo dengan monyet). Juga diubah upgrade Player Damage.")]
+    [Min(0)] public int stunnedDamage = 2;
+    [Tooltip("Pukulan kena kalau jarak antar-collider saat mendarat <= nilai ini " +
+             "(atau jarak pivot <= Stop Distance + 0.3).")]
+    [Min(0f)] public float fallbackGap = 0.45f;
+    [Tooltip("Jeda antar serangan (detik), dihitung sejak lompatan mulai. Juga diubah upgrade Attack Speed.")]
+    [Min(0f)] public float cooldown = 0.6f;
+
+    // ---- Hold ----
+    [Header("Hold (diam setelah memukul)")]
+    [Tooltip("Lama player diam setelah memukul (ATTACK_HOLD_TIME). 0 = tanpa jeda.")]
+    [Min(0f)] public float attackHold = 0.4f;
+    [Tooltip("Tombol gerak boleh memutus jeda setelah waktu ini.")]
+    [Min(0f)] public float holdSkipMinTime = 0.25f;
+    [Tooltip("Kalau aktif, menekan tombol gerak memutus jeda hold.")]
+    public bool holdSkipOnMoveInput = true;
+
+    // ---- Debug ----
     [Header("Debug")]
+    [Tooltip("Cetak arrived, gap, pivot, dan t ke Console tiap lompatan selesai.")]
     public bool debugLog = false;
 
-    public bool IsDashing { get; private set; }
+    /// <summary>True selama LOMPAT berlangsung.</summary>
+    public bool IsJumping { get; private set; }
+    /// <summary>
+    /// Sengaja selalu false: Combat_Fx mendeteksi dash lewat properti ini (afterimage, debu, zoom-out kamera),
+    /// jadi dengan false semua efek dash itu mati tanpa mengubah Combat_Fx. Efek hit tetap jalan lewat event Hit.
+    /// Pakai IsJumping untuk status lompat sebenarnya.
+    /// </summary>
+    public bool IsDashing => false;
+    /// <summary>True selama jeda hold setelah mendarat.</summary>
+    public bool IsHolding { get; private set; }
 
-    /// <summary>(zombie, damage yang diberikan). Berguna untuk SFX / VFX / hit-stop nanti.</summary>
     public event Action<Zombie_Health, int> Hit;
+    public event Action Landed;
+    public event Action Jumped;
 
     Player_Movement movement;
     IDamageable selfHealth;
     Rigidbody2D rb;
+    Jump_Visual jump;
     Collider2D[] ownCols;
     float nextAllowed;
+    float baseDashSpeed;
 
     Vector2 Position => rb != null ? rb.position : (Vector2)transform.position;
+
+    float EffectiveJumpTime => Mathf.Max(0.15f, jumpTime * baseDashSpeed / Mathf.Max(1f, dashSpeed));
 
     void Awake()
     {
         movement = GetComponent<Player_Movement>();
         selfHealth = GetComponent<IDamageable>();
         rb = GetComponent<Rigidbody2D>();
+        jump = GetComponent<Jump_Visual>();
+        if (jump == null) jump = gameObject.AddComponent<Jump_Visual>();
+        if (GetComponent<Jump_Trail>() == null) gameObject.AddComponent<Jump_Trail>();   // trail saat melompat
         ownCols = GetComponentsInChildren<Collider2D>();
+        baseDashSpeed = Mathf.Max(1f, dashSpeed);
+    }
+
+    void OnValidate()
+    {
+        if (maxHeight < minHeight) maxHeight = minHeight;
+        if (stunnedDamage < normalDamage) stunnedDamage = normalDamage;
     }
 
     void Update()
     {
-        if (IsDashing || Time.time < nextAllowed) return;
+        if (IsJumping || IsHolding || Time.time < nextAllowed) return;
         if (!Combat_Util.LeftClickDown()) return;
         if (selfHealth != null && selfHealth.IsDead) return;
         if (Menu_UI.IsOpen) return;
@@ -79,10 +130,9 @@ public class Player_Combat : MonoBehaviour
                                                 maxCursorDistance, enemyMask);
         if (z == null) return;
 
-        StartCoroutine(DashRoutine(z));
+        StartCoroutine(AttackRoutine(z));
     }
 
-    // Jarak terdekat antara collider (non-trigger) player dan zombie. false = tidak bisa dihitung.
     bool TryGetGap(Collider2D[] enemyCols, out float gap)
     {
         gap = float.MaxValue;
@@ -108,65 +158,105 @@ public class Player_Combat : MonoBehaviour
         return found;
     }
 
-    IEnumerator DashRoutine(Zombie_Health enemy)
+    Vector2 LandingPoint(Vector2 start, Vector2 enemyPos, out Vector2 dir)
     {
-        IsDashing = true;
+        Vector2 to = enemyPos - start;
+        float d = to.magnitude;
+        dir = d > 0.0001f ? to / d : Vector2.down;
+        return d <= stopDistance ? start : enemyPos - dir * stopDistance;
+    }
+
+    IEnumerator AttackRoutine(Zombie_Health enemy)
+    {
+        IsJumping = true;
         movement.SetDashing(true);
+        nextAllowed = Time.time + cooldown;
+        Jumped?.Invoke();
 
         Collider2D[] enemyCols = enemy.GetComponentsInChildren<Collider2D>();
 
+        Vector2 start = Position;
+        float flat0 = ((Vector2)enemy.transform.position - start).magnitude;
+        float height = Mathf.Clamp(flat0 * heightFactor, minHeight, maxHeight);
+        float dur = EffectiveJumpTime;
+
         var wait = new WaitForFixedUpdate();
         float t = 0f;
-        bool arrived = false;
+        bool cancelled = false;
 
-        while (t < maxDashTime)
+        while (t < dur)
         {
-            if (enemy == null || enemy.IsDead) break;
-            if (selfHealth != null && selfHealth.IsDead) break;
+            if (enemy == null || enemy.IsDead) { cancelled = true; break; }
+            if (selfHealth != null && selfHealth.IsDead) { cancelled = true; break; }
 
-            Vector2 pos = Position;
-            Vector2 to = (Vector2)enemy.transform.position - pos;
-            float pivotDist = to.magnitude;
+            float a = t / dur;
+            Vector2 dest = LandingPoint(start, enemy.transform.position, out Vector2 dir);
 
-            bool hasGap = TryGetGap(enemyCols, out float gap);
-
-            // Sampai: collider sudah menempel, atau pivot sudah dekat (cadangan)
-            if ((hasGap && gap <= hitGap) || pivotDist <= stopDistance) { arrived = true; break; }
-
-            Vector2 dir = pivotDist > 0.0001f ? to / pivotDist : Vector2.down;
+            MoveTo(Vector2.Lerp(start, dest, a));                       // horizontal linear
+            if (jump != null) jump.SetHeight(4f * height * a * (1f - a)); // tinggi parabola
             movement.SetFacing((Player_Movement.Dir)Combat_Util.DirIndex(dir));
-
-            // Langkah dibatasi supaya tidak menembus / menekan zombie
-            float room = hasGap ? gap - hitGap * 0.5f : pivotDist - stopDistance;
-            float step = Mathf.Min(dashSpeed * Time.fixedDeltaTime, Mathf.Max(0f, room));
-            MoveTo(pos + dir * step);
 
             t += Time.fixedDeltaTime;
             yield return wait;
         }
 
-        // Fallback: habis waktu / macet, tapi collider masih sangat dekat -> tetap kena
-        if (!arrived && enemy != null && !enemy.IsDead)
+        if (!cancelled && enemy != null && !enemy.IsDead)
+            MoveTo(LandingPoint(start, enemy.transform.position, out _));
+
+        if (jump != null)
         {
-            if (TryGetGap(enemyCols, out float g) && g <= fallbackGap) arrived = true;
+            jump.SetHeight(0f);
+            if (!cancelled && landSquash > 0f) jump.Squash(landSquash, 0.18f);
+        }
+        IsJumping = false;
+        Landed?.Invoke();
+
+        if (!cancelled && enemy != null && !enemy.IsDead)
+        {
+            float pivot = Vector2.Distance(Position, enemy.transform.position);
+            bool hasGap = TryGetGap(enemyCols, out float gap);
+            bool arrived = (hasGap && gap <= fallbackGap) || pivot <= stopDistance + 0.3f;
+
+            if (debugLog)
+                Debug.Log($"[Player_Combat] arrived={arrived} gap={(hasGap ? gap : -1f):F2} pivot={pivot:F2} t={t:F2}/{dur:F2}", this);
+
+            if (arrived)
+            {
+                int dmg = enemy.IsStunned ? stunnedDamage : normalDamage;
+                enemy.TakeDamage(dmg, Position);
+                Hit?.Invoke(enemy, dmg);
+            }
         }
 
-        if (debugLog && enemy != null)
+        if (!cancelled && attackHold > 0f)
         {
-            TryGetGap(enemyCols, out float g2);
-            Debug.Log($"[Player_Combat] arrived={arrived} gap={g2:F2} " +
-                      $"pivot={Vector2.Distance(Position, enemy.transform.position):F2} t={t:F2}", this);
+            IsHolding = true;
+            float h0 = Time.time;
+            while (Time.time - h0 < attackHold)
+            {
+                if (selfHealth != null && selfHealth.IsDead) break;
+                if (holdSkipOnMoveInput && Time.time - h0 >= holdSkipMinTime && MoveInputHeld()) break;
+                yield return null;
+            }
         }
 
-        if (arrived && enemy != null && !enemy.IsDead)
-        {
-            // Dicek saat mengenai (bukan saat klik): kalau monyet baru saja men-stun, tetap dapat bonus
-            int dmg = enemy.IsStunned ? stunnedDamage : normalDamage;
-            enemy.TakeDamage(dmg, Position);
-            Hit?.Invoke(enemy, dmg);
-        }
+        EndAttack();
+    }
 
-        EndDash();
+    static bool MoveInputHeld()
+    {
+#if ENABLE_LEGACY_INPUT_MANAGER
+        if (Mathf.Abs(Input.GetAxisRaw("Horizontal")) > 0.1f || Mathf.Abs(Input.GetAxisRaw("Vertical")) > 0.1f)
+            return true;
+#endif
+#if ENABLE_INPUT_SYSTEM
+        var k = UnityEngine.InputSystem.Keyboard.current;
+        if (k != null && (k.wKey.isPressed || k.aKey.isPressed || k.sKey.isPressed || k.dKey.isPressed ||
+                          k.upArrowKey.isPressed || k.downArrowKey.isPressed ||
+                          k.leftArrowKey.isPressed || k.rightArrowKey.isPressed))
+            return true;
+#endif
+        return false;
     }
 
     void MoveTo(Vector2 p)
@@ -175,15 +265,17 @@ public class Player_Combat : MonoBehaviour
         else transform.position = new Vector3(p.x, p.y, transform.position.z);
     }
 
-    void EndDash()
+    void EndAttack()
     {
+        if (jump != null) jump.SetHeight(0f);
         movement.SetDashing(false);
-        IsDashing = false;
-        nextAllowed = Time.time + cooldown;
+        IsJumping = false;
+        IsHolding = false;
+        nextAllowed = Mathf.Max(nextAllowed, Time.time);
     }
 
     void OnDisable()
     {
-        if (IsDashing && movement != null) EndDash();
+        if ((IsJumping || IsHolding) && movement != null) EndAttack();
     }
 }
