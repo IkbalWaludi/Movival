@@ -1204,6 +1204,28 @@ MonoBehaviour:
     offset: {x: 0, y: 0}
     randomRotate: 1
     fadeTime: 0.1
+  stunAnim:
+    sheet: {fileID: 0}
+    frames: []
+    fps: 16
+    size: 1.2
+    offset: {x: 0, y: 0.5}
+    randomRotate: 1
+    fadeTime: 0.1
+  stunSparkColor: {r: 0.55, g: 0.85, b: 1, a: 1}
+  comboAnim:
+    sheet: {fileID: 0}
+    frames: []
+    fps: 18
+    size: 1.8
+    offset: {x: 0, y: 0.5}
+    randomRotate: 1
+    fadeTime: 0.1
+  comboSparkColor: {r: 1, g: 0.3, b: 0.2, a: 1}
+  comboSparkCount: 16
+  comboZoomPunch: 0.3
+  comboDamageScale: 1.5
+  comboKickMultiplier: 1.6
   hitSparkCount: 8
   sparkColor: {r: 1, g: 0.85, b: 0.5, a: 1}
   sparkSize: 0.08
@@ -1219,8 +1241,14 @@ MonoBehaviour:
   hitKick: 3.5
   springStiffness: 180
   springDamping: 10
-  dashSfx: {fileID: 0}
-  hitSfx: {fileID: 0}
+  playerJumpSfx: {fileID: 8300000, guid: f1f925a96e243ae4b94f2d8c7d5cc109, type: 3}
+  playerLandSfx: {fileID: 0}
+  playerHitSfx: {fileID: 8300000, guid: da0cc4dde57691e44b9d1d62d2f9dbf6, type: 3}
+  comboHitSfx: {fileID: 0}
+  comboAlsoPlaysHitSfx: 0
+  monkeyJumpSfx: {fileID: 0}
+  monkeyLandSfx: {fileID: 0}
+  monkeyHitSfx: {fileID: 0}
   destroySfx: {fileID: 0}
   sfxVolume: 0.9
   pitchVariation: 0.08
