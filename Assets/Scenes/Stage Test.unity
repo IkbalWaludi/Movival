@@ -146,6 +146,7 @@ GameObject:
   - component: {fileID: 317271941}
   - component: {fileID: 317271942}
   - component: {fileID: 317271944}
+  - component: {fileID: 317271945}
   m_Layer: 3
   m_Name: Player
   m_TagString: Untagged
@@ -745,7 +746,7 @@ MonoBehaviour:
   minHeight: 0
   maxHeight: 0.25
   stopDistance: 0.7
-  landSquash: 0.25
+  landSquash: 0
   normalDamage: 1
   stunnedDamage: 2
   fallbackGap: 0.45
@@ -810,6 +811,40 @@ MonoBehaviour:
   minVertexDistance: 0.02
   sortingOffset: -1
   material: {fileID: 0}
+--- !u!114 &317271945
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 317271923}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 503b943879f1a4042aee26d199fa018f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  jump:
+    front: {fileID: 21300000, guid: e151fd5267d4af1438344fec891dc101, type: 3}
+    frontRight: {fileID: 21300000, guid: 3a58d7893a404264cb65424364105e3a, type: 3}
+    right: {fileID: 21300000, guid: 137055b6b6fb677478804440b88a6b1b, type: 3}
+    backRight: {fileID: 21300000, guid: 6b27e882e04760c4694fb6eda97aadb8, type: 3}
+    back: {fileID: 21300000, guid: a97607370e5ebcd44b0d6a46311d7d75, type: 3}
+    backLeft: {fileID: 21300000, guid: 8736ebadc5d8d044e84609dcc79a6380, type: 3}
+    left: {fileID: 21300000, guid: c272c5759b0785e41aeb7fe636aaa921, type: 3}
+    frontLeft: {fileID: 21300000, guid: 41ddc59abc7ccc1449235d2976a08b8c, type: 3}
+  punch:
+    front: {fileID: 21300000, guid: 5c97a60f65fdd7546bc7e96db09c4219, type: 3}
+    frontRight: {fileID: 21300000, guid: c9de73976717e09438bc6802922ab9f8, type: 3}
+    right: {fileID: 21300000, guid: 3b9284a766456e84980d38b31be27e27, type: 3}
+    backRight: {fileID: 21300000, guid: 7553109af06dd8f4e9c9172198be56c6, type: 3}
+    back: {fileID: 21300000, guid: 6ad529687fb01d14587de882609af747, type: 3}
+    backLeft: {fileID: 21300000, guid: 50cf2cd4270655c4aa258286139b2b10, type: 3}
+    left: {fileID: 21300000, guid: a47ce26839f82004fbd5c3b62d49eab2, type: 3}
+    frontLeft: {fileID: 21300000, guid: 5f8cbc33d49caf144b3bd891575511a3, type: 3}
+  mirrorRightForLeft: 0
+  minPunchTime: 0.2
+  debugLog: 0
+  spritesUntukAutoAssign: []
 --- !u!1 &519420028
 GameObject:
   m_ObjectHideFlags: 0
@@ -1223,7 +1258,7 @@ MonoBehaviour:
     fadeTime: 0.1
   comboSparkColor: {r: 1, g: 0.3, b: 0.2, a: 1}
   comboSparkCount: 16
-  comboZoomPunch: 0.3
+  comboZoomPunch: 0
   comboDamageScale: 1.5
   comboKickMultiplier: 1.6
   hitSparkCount: 8
@@ -2069,12 +2104,11 @@ MonoBehaviour:
   inventory: {fileID: 0}
   hunger: {fileID: 0}
   thirst: {fileID: 0}
+  upgradeManager: {fileID: 0}
   iconBackpack: {fileID: 21300000, guid: 696997c6174aecb4fb9ede343ecedd6a, type: 3}
-  iconShop: {fileID: 21300000, guid: d42802a96d968a14c932670008ce5789, type: 3}
-  iconSkills: {fileID: 21300000, guid: 59cc6663d1e9a014fa47ed8db7d3d591, type: 3}
+  iconUpgrade: {fileID: 21300000, guid: 59cc6663d1e9a014fa47ed8db7d3d591, type: 3}
   iconMenu: {fileID: 21300000, guid: 2fc45f04b1e8f6a44a515f014dbd1318, type: 3}
   iconAvatar: {fileID: 0}
-  iconCoin: {fileID: 21300000, guid: c96e564f35faf514690cef111aabc206, type: 3}
   iconHeartFull: {fileID: 21300000, guid: 9a651146d513f684dba079fcb9ef22bb, type: 3}
   iconHeartEmpty: {fileID: 21300000, guid: a9e490baceff2bb4496e53ef59968574, type: 3}
   iconCamLock: {fileID: 21300000, guid: 59a2e73f101416743a08f4ddaee3fa0e, type: 3}
@@ -2097,58 +2131,6 @@ MonoBehaviour:
   closeMenuOnFeed: 1
   coins: 1250
   heartsFull: 4
-  weapons:
-  - name: Basic Sword
-    desc: Pedang standar untuk pemula.
-    icon: {fileID: 0}
-    color: {r: 1, g: 0.62, b: 0.27, a: 1}
-    stats: Damage 5  |  Range 60
-    price: 0
-  - name: Flame Blade
-    desc: Pedang dengan efek bakar.
-    icon: {fileID: 0}
-    color: {r: 1, g: 0.36, b: 0.25, a: 1}
-    stats: Damage 9  |  Range 64
-    price: 450
-  accessories:
-  - name: Lucky Ring
-    desc: Menambah stat pasif.
-    icon: {fileID: 0}
-    color: {r: 0.36, g: 0.78, b: 1, a: 1}
-    stats: Max HP +20
-    price: 300
-  - name: Speed Charm
-    desc: Serangan lebih cepat.
-    icon: {fileID: 0}
-    color: {r: 0.5, g: 0.6, b: 1, a: 1}
-    stats: Speed +10%
-    price: 600
-  foods:
-  - name: Rice Ball
-    desc: Makanan dasar untuk special.
-    icon: {fileID: 0}
-    color: {r: 0.27, g: 0.88, b: 0.63, a: 1}
-    stats: Damage 3  |  Burn 2 x 3
-    price: 150
-  - name: Spicy Noodle
-    desc: Pedas! Efek bakar kuat.
-    icon: {fileID: 0}
-    color: {r: 1, g: 0.5, b: 0.2, a: 1}
-    stats: Damage 6  |  Burn 4 x 3
-    price: 500
-  drinks:
-  - name: Water Bottle
-    desc: Air putih untuk melepas dahaga.
-    icon: {fileID: 0}
-    color: {r: 0.25, g: 0.65, b: 0.95, a: 1}
-    stats: Thirst +30
-    price: 80
-  - name: Fruit Juice
-    desc: Jus segar, sedikit memulihkan HP.
-    icon: {fileID: 0}
-    color: {r: 1, g: 0.6, b: 0.2, a: 1}
-    stats: Thirst +20  |  HP +5
-    price: 200
 --- !u!4 &1034817703
 Transform:
   m_ObjectHideFlags: 0

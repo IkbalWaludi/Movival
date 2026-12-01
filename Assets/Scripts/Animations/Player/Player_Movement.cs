@@ -16,7 +16,10 @@ using UnityEngine.InputSystem;
 /// lalu klik kanan komponen > "Auto Assign dari Daftar Sheet".
 ///
 /// Event OnRunFrame(frameIndex) aktif tiap frame animasi lari berganti (dipakai Player_Footsteps).
-/// SetDashing(true) dipakai Player_Combat: input gerak dimatikan, animasi run tetap main.
+/// SetDashing(true) dipakai Player_Combat (lompat + pukul): input gerak dimatikan, animasi DIBEKUKAN
+/// (tidak ada pergantian frame dan OnRunFrame tidak terpicu, jadi tanpa bunyi langkah di udara).
+/// Sprite selama serangan dipegang Combat_Pose. Begitu SetDashing(false), animasi dimulai ulang
+/// dari frame 0 sesuai status idle / run.
 /// </summary>
 public class Player_Movement : MonoBehaviour
 {
@@ -144,6 +147,7 @@ public class Player_Movement : MonoBehaviour
     /// <summary>
     /// Dipanggil setiap frame animasi LARI berganti (parameter = index frame yang baru tampil, mulai dari 0).
     /// Dipakai Player_Footsteps untuk memicu bunyi langkah kaki.
+    /// Tidak terpicu selama SetDashing(true) (lompat / pukul).
     /// </summary>
     public event System.Action<int> OnRunFrame;
 
@@ -203,8 +207,8 @@ public class Player_Movement : MonoBehaviour
 
     private void ReadMovement()
     {
-        // Saat dash: gerak dipegang Player_Combat. Input diabaikan, animasi run tetap main,
-        // arah hadap diatur lewat SetFacing.
+        // Saat dash (lompat + pukul): gerak dipegang Player_Combat. Input diabaikan,
+        // arah hadap diatur lewat SetFacing, animasi dibekukan (lihat UpdateAnimation).
         if (dashing)
         {
             moveInput = Vector2.zero;
@@ -360,6 +364,15 @@ public class Player_Movement : MonoBehaviour
 
     private void UpdateAnimation()
     {
+        // Selama lompat + pukul: animasi dibekukan. Sprite dan flip dipegang Combat_Pose.
+        // currentAnim di-reset supaya begitu serangan selesai, animasi mulai ulang dari frame 0
+        // (sprite pose langsung diganti, tidak tertinggal).
+        if (dashing)
+        {
+            currentAnim = null;
+            return;
+        }
+
         SpriteAnim anim = GetAnim(out bool flip);
         if (anim == null) return;
 
@@ -440,7 +453,10 @@ public class Player_Movement : MonoBehaviour
         canMove = value;
     }
 
-    /// <summary>Dipakai Player_Combat: true = gerak dipegang script lain (dash), animasi run tetap main.</summary>
+    /// <summary>
+    /// Dipakai Player_Combat: true = gerak dipegang script lain (lompat + pukul),
+    /// animasi dibekukan dan sprite dipegang Combat_Pose.
+    /// </summary>
     public void SetDashing(bool on)
     {
         dashing = on;
