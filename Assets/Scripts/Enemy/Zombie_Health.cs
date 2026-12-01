@@ -7,6 +7,10 @@ public class Zombie_Health : MonoBehaviour, IDamageable
     [Header("Health")]
     public int maxHealth = 30;
 
+    [Header("Reward")]
+    [Tooltip("EXP yang didapat player saat zombie ini mati.")]
+    [Min(0)] public int expReward = 10;
+
     [Header("Efek kena pukul")]
     public Color hitColor = new Color(1f, 0.4f, 0.4f, 1f);
     public float hitFlashTime = 0.1f;
@@ -36,6 +40,9 @@ public class Zombie_Health : MonoBehaviour, IDamageable
     public event Action<int, int> HealthChanged;   // (sekarang, maksimum)
     public event Action<Vector2> Damaged;          // posisi penyerang
     public event Action Died;
+
+    /// <summary>Global: terpicu untuk zombie mana pun yang mati (dipakai Player_Exp).</summary>
+    public static event Action<Zombie_Health> AnyDied;
 
     SpriteRenderer sr;
     Color baseColor = Color.white;
@@ -136,6 +143,7 @@ public class Zombie_Health : MonoBehaviour, IDamageable
         if (barRoot != null) barRoot.gameObject.SetActive(false);
 
         if (Died != null) Died();
+        if (AnyDied != null) AnyDied(this);
     }
 
     // ---------- health bar ----------
