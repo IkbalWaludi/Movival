@@ -1179,7 +1179,7 @@ GameObject:
   - component: {fileID: 610997060}
   - component: {fileID: 610997062}
   m_Layer: 0
-  m_Name: VFX
+  m_Name: FX
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1212,6 +1212,8 @@ MonoBehaviour:
   dustLife: 0.4
   dashZoomOut: 0
   hitZoomPunch: 0
+  enableStunAttackZoom: 0
+  stunAttackZoomPunch: 0
   punchRecoverSpeed: 0.1
   zoomSmooth: 0.01
   hitAnim:
@@ -1222,11 +1224,44 @@ MonoBehaviour:
     - {fileID: -5068857517911294740, guid: d954008ba01d7fc419962031b7633615, type: 3}
     - {fileID: 8634147334368082469, guid: d954008ba01d7fc419962031b7633615, type: 3}
     fps: 16
-    size: 1.2
+    size: 1.5
     offset: {x: 0, y: 0}
     randomRotate: 1
     fadeTime: 0.1
-  destroyAnim:
+  sparkColor: {r: 1, g: 0.85, b: 0.5, a: 1}
+  hitSparkCount: 8
+  comboAnim:
+    sheet: {fileID: 2800000, guid: d2b10ed109de67e48877fff43159b325, type: 3}
+    frames:
+    - {fileID: -5623194428626525839, guid: d2b10ed109de67e48877fff43159b325, type: 3}
+    - {fileID: -2646800685242748869, guid: d2b10ed109de67e48877fff43159b325, type: 3}
+    - {fileID: -7811834608892705033, guid: d2b10ed109de67e48877fff43159b325, type: 3}
+    - {fileID: 8435826616607337010, guid: d2b10ed109de67e48877fff43159b325, type: 3}
+    - {fileID: 4403086585068172387, guid: d2b10ed109de67e48877fff43159b325, type: 3}
+    fps: 18
+    size: 2.5
+    offset: {x: 0, y: 0.5}
+    randomRotate: 1
+    fadeTime: 0.1
+  comboSparkColor: {r: 1, g: 0.3, b: 0.2, a: 1}
+  comboSparkCount: 16
+  comboDamageScale: 1.5
+  comboKickMultiplier: 1.6
+  monkeyBasicAnim:
+    sheet: {fileID: 2800000, guid: d954008ba01d7fc419962031b7633615, type: 3}
+    frames:
+    - {fileID: 774841785736996433, guid: d954008ba01d7fc419962031b7633615, type: 3}
+    - {fileID: -6282165518795503782, guid: d954008ba01d7fc419962031b7633615, type: 3}
+    - {fileID: -5068857517911294740, guid: d954008ba01d7fc419962031b7633615, type: 3}
+    - {fileID: 8634147334368082469, guid: d954008ba01d7fc419962031b7633615, type: 3}
+    fps: 16
+    size: 1
+    offset: {x: 0, y: 0.5}
+    randomRotate: 1
+    fadeTime: 0.1
+  monkeyBasicSparkColor: {r: 1, g: 0.75, b: 0.3, a: 1}
+  monkeyBasicDamageDisplay: 1
+  monkeyStunAnim:
     sheet: {fileID: 2800000, guid: d2b10ed109de67e48877fff43159b325, type: 3}
     frames:
     - {fileID: -5623194428626525839, guid: d2b10ed109de67e48877fff43159b325, type: 3}
@@ -1235,34 +1270,12 @@ MonoBehaviour:
     - {fileID: 8435826616607337010, guid: d2b10ed109de67e48877fff43159b325, type: 3}
     - {fileID: 4403086585068172387, guid: d2b10ed109de67e48877fff43159b325, type: 3}
     fps: 16
-    size: 3
-    offset: {x: 0, y: 0}
-    randomRotate: 1
-    fadeTime: 0.1
-  stunAnim:
-    sheet: {fileID: 0}
-    frames: []
-    fps: 16
-    size: 1.2
+    size: 1
     offset: {x: 0, y: 0.5}
     randomRotate: 1
     fadeTime: 0.1
-  stunSparkColor: {r: 0.55, g: 0.85, b: 1, a: 1}
-  comboAnim:
-    sheet: {fileID: 0}
-    frames: []
-    fps: 18
-    size: 1.8
-    offset: {x: 0, y: 0.5}
-    randomRotate: 1
-    fadeTime: 0.1
-  comboSparkColor: {r: 1, g: 0.3, b: 0.2, a: 1}
-  comboSparkCount: 16
-  comboZoomPunch: 0
-  comboDamageScale: 1.5
-  comboKickMultiplier: 1.6
-  hitSparkCount: 8
-  sparkColor: {r: 1, g: 0.85, b: 0.5, a: 1}
+  monkeyStunSparkColor: {r: 0.55, g: 0.85, b: 1, a: 1}
+  monkeyStunDamageDisplay: 1
   sparkSize: 0.08
   sparkSpeed: 3
   showDamageNumber: 1
@@ -1271,7 +1284,6 @@ MonoBehaviour:
   damageFontSize: 4
   damageRise: 0.9
   damageLife: 0.7
-  monkeyDamageDisplay: 1
   bouncy: 1
   hitKick: 3.5
   springStiffness: 180
@@ -1279,12 +1291,12 @@ MonoBehaviour:
   playerJumpSfx: {fileID: 8300000, guid: f1f925a96e243ae4b94f2d8c7d5cc109, type: 3}
   playerLandSfx: {fileID: 0}
   playerHitSfx: {fileID: 8300000, guid: da0cc4dde57691e44b9d1d62d2f9dbf6, type: 3}
-  comboHitSfx: {fileID: 0}
+  comboHitSfx: {fileID: 8300000, guid: 24f8bb432c70e364682756403872d73a, type: 3}
   comboAlsoPlaysHitSfx: 0
-  monkeyJumpSfx: {fileID: 0}
+  monkeyJumpSfx: {fileID: 8300000, guid: 7c552654dafdfd34ea9bf515b68f464e, type: 3}
   monkeyLandSfx: {fileID: 0}
-  monkeyHitSfx: {fileID: 0}
-  destroySfx: {fileID: 0}
+  monkeyBasicSfx: {fileID: 0}
+  monkeyHitSfx: {fileID: 8300000, guid: f6c61695d7626dc45802a20079f2a864, type: 3}
   sfxVolume: 0.9
   pitchVariation: 0.08
 --- !u!4 &610997061

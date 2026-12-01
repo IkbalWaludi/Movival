@@ -7,14 +7,17 @@ using UnityEngine;
 using UnityEngine.Serialization;
 
 /// <summary>
-/// Semua VFX serangan (versi Unity dari EnemyFX + DashAimClient Roblox) dalam satu komponen.
-/// Pasang di satu GameObject di scene (mis. "Combat_Fx"). Tidak mengubah Player_Combat / Monkey_Combat:
-///  - Dash: dideteksi dari IsDashing (afterimage trail + debu saat mulai + zoom-out kamera). Tanpa SFX.
-///  - Hit : berlangganan Player_Combat.Hit dan Monkey_Combat.Stunned
-///          (sprite sheet hit, angka damage melayang, bouncy zombie, zoom punch, SFX, efek hancur).
-///          Tiga jenis hit dengan VFX/SFX sendiri: Normal (pukulan player), Stun (monyet di kepala), Combo (player memukul zombie yang sedang stun).
-///  - Lompat / mendarat: berlangganan Jumped dan Landed di Player_Combat dan Monkey_Combat (SFX terpisah
-///    untuk player dan monyet).
+/// Semua VFX serangan dalam satu komponen. Pasang di satu GameObject di scene (mis. "Combat_Fx").
+/// Tidak mengubah Player_Combat / Monkey_Combat.
+///
+/// Empat jenis hit, masing-masing punya VFX/SFX sendiri:
+///  1. Player Basic : player memukul zombie biasa                (Player_Combat.Hit, damage <= Normal Damage)
+///  2. Player Stun  : player memukul zombie yang sedang stun     (Player_Combat.Hit, damage >  Normal Damage) = "combo"
+///  3. Monkey Basic : serangan biasa monyet                      (slot disiapkan; menunggu event Hit di Monkey_Combat)
+///  4. Monkey Stun  : monyet memukul kepala + men-stun zombie    (Monkey_Combat.Stunned)
+///
+/// Saat zombie mati TIDAK ada VFX/SFX hancur khusus lagi: yang tampil adalah VFX hit sesuai jenis serangan
+/// yang membunuhnya (Basic / Stun).
 /// </summary>
 public class Combat_Fx : MonoBehaviour
 {
@@ -54,7 +57,7 @@ public class Combat_Fx : MonoBehaviour
     [Tooltip("Sorting tambahan di atas SpriteRenderer target.")]
     public int sortingOffset = 5;
 
-    [Header("Dash: afterimage (pengganti Trail kaki)")]
+    [Header("Dash: afterimage (tidak aktif sejak lompat, dibiarkan untuk kompatibilitas)")]
     public bool dashGhosts = true;
     [Min(0.01f)] public float ghostInterval = 0.03f;
     [Min(0.05f)] public float ghostLife = 0.25f;
@@ -67,40 +70,56 @@ public class Combat_Fx : MonoBehaviour
     [Min(0.05f)] public float dustSize = 0.35f;
     [Min(0.05f)] public float dustLife = 0.4f;
 
-    [Header("Kamera (pengganti FOV boost)")]
+    [Header("Kamera")]
     [Tooltip("Orthographic size bertambah saat player dash (zoom out sedikit).")]
     public float dashZoomOut = 0.35f;
-    [Tooltip("Orthographic size berkurang sesaat saat hit (zoom punch).")]
+    [Tooltip("Zoom punch kamera saat hit Basic (player maupun monyet) dan Monkey Stun.")]
     public float hitZoomPunch = 0.18f;
+    [Tooltip("Kalau MATI: Player Stun (memukul zombie stun) tidak menggerakkan kamera sama sekali.")]
+    public bool enableStunAttackZoom = false;
+    [Tooltip("Zoom punch kamera untuk Player Stun. Hanya dipakai kalau Enable Stun Attack Zoom aktif.")]
+    [FormerlySerializedAs("comboZoomPunch")]
+    public float stunAttackZoomPunch = 0.3f;
     [Min(0.1f)] public float punchRecoverSpeed = 1.2f;
     [Min(0.01f)] public float zoomSmooth = 0.1f;
 
-    [Header("Efek hit: sprite sheet")]
+    // ---------------- 1. PLAYER BASIC ----------------
+    [Header("1. Player Basic (player memukul zombie biasa)")]
     public SheetAnim hitAnim = new SheetAnim { fps = 16f, size = 1.2f };
-    [Header("Efek hancur (zombie mati): sprite sheet")]
-    public SheetAnim destroyAnim = new SheetAnim { fps = 16f, size = 2.2f };
+    public Color sparkColor = new Color(1f, 0.85f, 0.5f, 1f);
+    [Min(0)] public int hitSparkCount = 8;
 
-    [Header("Beda VFX: Stun monyet (opsional)")]
-    [Tooltip("Sprite sheet khusus pukulan kepala monyet. Kosong = pakai Hit Anim.")]
-    public SheetAnim stunAnim = new SheetAnim { fps = 16f, size = 1.2f };
-    [Tooltip("Warna percikan saat monyet men-stun zombie.")]
-    public Color stunSparkColor = new Color(0.55f, 0.85f, 1f, 1f);
-
-    [Header("Beda VFX: Combo (player memukul zombie stun)")]
-    [Tooltip("Sprite sheet khusus combo. Kosong = pakai Hit Anim.")]
+    // ---------------- 2. PLAYER STUN ATTACK ----------------
+    [Header("2. Player Stun Attack (player memukul zombie yang sedang stun)")]
+    [Tooltip("Sprite sheet khusus. Kosong = pakai Hit Anim (Player Basic).")]
     public SheetAnim comboAnim = new SheetAnim { fps = 18f, size = 1.8f };
     public Color comboSparkColor = new Color(1f, 0.3f, 0.2f, 1f);
     [Min(0)] public int comboSparkCount = 16;
-    [Tooltip("Zoom punch kamera saat combo (lebih kuat dari Hit Zoom Punch).")]
-    public float comboZoomPunch = 0.3f;
-    [Tooltip("Pengali ukuran angka damage saat combo.")]
+    [Tooltip("Pengali ukuran angka damage.")]
     [Min(0.5f)] public float comboDamageScale = 1.5f;
-    [Tooltip("Pengali dorongan bouncy zombie saat combo.")]
+    [Tooltip("Pengali dorongan bouncy zombie.")]
     [Min(0f)] public float comboKickMultiplier = 1.6f;
 
-    [Header("Efek hit: percikan pixel")]
-    [Min(0)] public int hitSparkCount = 8;
-    public Color sparkColor = new Color(1f, 0.85f, 0.5f, 1f);
+    // ---------------- 3. MONKEY BASIC ----------------
+    [Header("3. Monkey Basic (serangan biasa monyet)")]
+    [Tooltip("Sprite sheet khusus. Kosong = pakai Hit Anim (Player Basic).")]
+    public SheetAnim monkeyBasicAnim = new SheetAnim { fps = 16f, size = 1.0f };
+    public Color monkeyBasicSparkColor = new Color(1f, 0.75f, 0.3f, 1f);
+    [Tooltip("Damage yang ditampilkan untuk serangan biasa monyet.")]
+    public int monkeyBasicDamageDisplay = 1;
+
+    // ---------------- 4. MONKEY STUN ----------------
+    [Header("4. Monkey Stun (monyet memukul kepala dan men-stun)")]
+    [Tooltip("Sprite sheet khusus. Kosong = pakai Hit Anim (Player Basic).")]
+    [FormerlySerializedAs("stunAnim")]
+    public SheetAnim monkeyStunAnim = new SheetAnim { fps = 16f, size = 1.2f };
+    [FormerlySerializedAs("stunSparkColor")]
+    public Color monkeyStunSparkColor = new Color(0.55f, 0.85f, 1f, 1f);
+    [Tooltip("Damage yang ditampilkan untuk pukulan stun monyet (tidak terbaca dari event Stunned).")]
+    [FormerlySerializedAs("monkeyDamageDisplay")]
+    public int monkeyStunDamageDisplay = 1;
+
+    [Header("Percikan pixel (umum)")]
     [Min(0.01f)] public float sparkSize = 0.08f;
     [Min(0.1f)] public float sparkSpeed = 3f;
 
@@ -111,10 +130,8 @@ public class Combat_Fx : MonoBehaviour
     [Min(0.5f)] public float damageFontSize = 4f;
     [Min(0f)] public float damageRise = 0.9f;
     [Min(0.1f)] public float damageLife = 0.7f;
-    [Tooltip("Damage yang ditampilkan untuk pukulan monyet (tidak terbaca dari event Stunned).")]
-    public int monkeyDamageDisplay = 1;
 
-    [Header("Bouncy zombie saat kena")]
+    [Header("Bouncy zombie saat kena (hanya kalau zombie masih hidup)")]
     public bool bouncy = true;
     public float hitKick = 3.5f;
     public float springStiffness = 180f;
@@ -123,12 +140,12 @@ public class Combat_Fx : MonoBehaviour
     [Header("Audio Player (via Audio_Manager)")]
     [Tooltip("Diputar saat player mulai melompat (event Player_Combat.Jumped).")]
     public AudioClip playerJumpSfx;
-    [Tooltip("Diputar saat player mendarat (event Player_Combat.Landed), sesaat sebelum pukulan kena.")]
+    [Tooltip("Diputar saat player mendarat (event Player_Combat.Landed).")]
     public AudioClip playerLandSfx;
-    [Tooltip("Diputar saat pukulan player kena zombie (event Player_Combat.Hit).")]
+    [Tooltip("Player Basic: pukulan player kena zombie biasa.")]
     [FormerlySerializedAs("hitSfx")]
     public AudioClip playerHitSfx;
-    [Tooltip("Diputar saat COMBO (player memukul zombie yang sedang stun). Kosong = pakai Player Hit Sfx.")]
+    [Tooltip("Player Stun Attack: player memukul zombie stun. Kosong = pakai Player Hit Sfx.")]
     public AudioClip comboHitSfx;
     [Tooltip("Kalau aktif, Player Hit Sfx tetap ikut diputar bersama Combo Hit Sfx (bertumpuk).")]
     public bool comboAlsoPlaysHitSfx = false;
@@ -136,14 +153,14 @@ public class Combat_Fx : MonoBehaviour
     [Header("Audio Monkey (via Audio_Manager)")]
     [Tooltip("Diputar saat monyet mulai melompat (event Monkey_Combat.Jumped).")]
     public AudioClip monkeyJumpSfx;
-    [Tooltip("Diputar saat monyet mendarat di akhir urutan serang (event Monkey_Combat.Landed).")]
+    [Tooltip("Diputar saat monyet mendarat (event Monkey_Combat.Landed).")]
     public AudioClip monkeyLandSfx;
-    [Tooltip("Diputar saat monyet memukul kepala zombie dan men-stun (event Monkey_Combat.Stunned).")]
+    [Tooltip("Monkey Basic: serangan biasa monyet. Kosong = pakai Monkey Hit Sfx.")]
+    public AudioClip monkeyBasicSfx;
+    [Tooltip("Monkey Stun: monyet memukul kepala dan men-stun (event Monkey_Combat.Stunned).")]
     public AudioClip monkeyHitSfx;
 
     [Header("Audio Umum")]
-    [Tooltip("Diputar saat zombie mati (dipakai bersama oleh pukulan player dan monyet).")]
-    public AudioClip destroySfx;
     [Range(0f, 1f)] public float sfxVolume = 0.9f;
     [Range(0f, 0.3f)] public float pitchVariation = 0.08f;
 
@@ -223,15 +240,12 @@ public class Combat_Fx : MonoBehaviour
     {
         float dt = Time.deltaTime;
 
-        // dash
+        // dash (sejak v3.5.0 IsDashing selalu false, jadi bagian ini tidak aktif)
         foreach (var tr in trackers)
         {
             if (tr.sr == null) continue;
             bool d = tr.isDashing();
-            if (d && !tr.was)
-            {
-                DashStart(tr);
-            }
+            if (d && !tr.was) DashStart(tr);
             if (d && dashGhosts && Time.time >= tr.nextGhost)
             {
                 tr.nextGhost = Time.time + ghostInterval;
@@ -277,7 +291,6 @@ public class Combat_Fx : MonoBehaviour
 
     void DashStart(Tracker tr)
     {
-        // Tanpa SFX: fitur dash sudah diganti lompat (lihat SFX lompat/mendarat di bawah).
         Vector3 feet = tr.sr.transform.position;
         Burst(feet, dustColor, dashDustCount, 1.2f, dustSize, dustLife, true, tr.sr);
     }
@@ -318,50 +331,132 @@ public class Combat_Fx : MonoBehaviour
 
     // ================= HIT =================
 
-    enum HitKind { Normal, Stun, Combo }
+    enum HitKind { PlayerBasic, PlayerStun, MonkeyBasic, MonkeyStun }
+
+    // Gaya VFX/SFX yang sudah di-resolve untuk satu jenis hit.
+    struct HitStyle
+    {
+        public SheetAnim anim;
+        public Color spark;
+        public int sparkCount;
+        public float zoom;
+        public Color dmgColor;
+        public float dmgScale;
+        public float kick;
+        public int dmgDisplay; // < 0 = pakai damage dari event
+    }
 
     void OnPlayerHit(Zombie_Health z, int damage)
     {
-        bool combo = damage > player.normalDamage;
-        HitFx(z, damage, combo ? HitKind.Combo : HitKind.Normal);
+        // Player memukul zombie yang sedang stun -> damage lebih besar dari Normal Damage
+        bool onStunned = damage > player.normalDamage;
+        HitFx(z, damage, onStunned ? HitKind.PlayerStun : HitKind.PlayerBasic);
     }
 
     void OnMonkeyStunned(Zombie_Health z)
     {
-        HitFx(z, monkeyDamageDisplay, HitKind.Stun);
+        HitFx(z, monkeyStunDamageDisplay, HitKind.MonkeyStun);
+    }
+
+    /// <summary>
+    /// Titik sambung serangan biasa monyet. Panggil dari event Monkey_Combat (mis. Hit) kalau sudah ada.
+    /// </summary>
+    public void PlayMonkeyBasicHit(Zombie_Health z)
+    {
+        HitFx(z, monkeyBasicDamageDisplay, HitKind.MonkeyBasic);
+    }
+
+    HitStyle GetStyle(HitKind kind)
+    {
+        switch (kind)
+        {
+            case HitKind.PlayerStun:
+                return new HitStyle
+                {
+                    anim = (comboAnim != null && comboAnim.HasFrames) ? comboAnim : hitAnim,
+                    spark = comboSparkColor,
+                    sparkCount = comboSparkCount,
+                    zoom = enableStunAttackZoom ? stunAttackZoomPunch : 0f,
+                    dmgColor = stunnedDamageColor,
+                    dmgScale = comboDamageScale,
+                    kick = comboKickMultiplier,
+                    dmgDisplay = -1
+                };
+            case HitKind.MonkeyBasic:
+                return new HitStyle
+                {
+                    anim = (monkeyBasicAnim != null && monkeyBasicAnim.HasFrames) ? monkeyBasicAnim : hitAnim,
+                    spark = monkeyBasicSparkColor,
+                    sparkCount = hitSparkCount,
+                    zoom = hitZoomPunch,
+                    dmgColor = damageColor,
+                    dmgScale = 1f,
+                    kick = 1f,
+                    dmgDisplay = monkeyBasicDamageDisplay
+                };
+            case HitKind.MonkeyStun:
+                return new HitStyle
+                {
+                    anim = (monkeyStunAnim != null && monkeyStunAnim.HasFrames) ? monkeyStunAnim : hitAnim,
+                    spark = monkeyStunSparkColor,
+                    sparkCount = hitSparkCount,
+                    zoom = hitZoomPunch,
+                    dmgColor = damageColor,
+                    dmgScale = 1f,
+                    kick = 1f,
+                    dmgDisplay = monkeyStunDamageDisplay
+                };
+            default: // PlayerBasic
+                return new HitStyle
+                {
+                    anim = hitAnim,
+                    spark = sparkColor,
+                    sparkCount = hitSparkCount,
+                    zoom = hitZoomPunch,
+                    dmgColor = damageColor,
+                    dmgScale = 1f,
+                    kick = 1f,
+                    dmgDisplay = -1
+                };
+        }
     }
 
     void HitFx(Zombie_Health z, int damage, HitKind kind)
     {
         if (z == null) return;
 
-        bool combo = kind == HitKind.Combo;
-
-        SheetAnim anim = hitAnim;
-        if (kind == HitKind.Stun && stunAnim != null && stunAnim.HasFrames) anim = stunAnim;
-        else if (combo && comboAnim != null && comboAnim.HasFrames) anim = comboAnim;
-
-        Color spark = kind == HitKind.Stun ? stunSparkColor : (combo ? comboSparkColor : sparkColor);
-        int sparkCount = combo ? comboSparkCount : hitSparkCount;
-        float zoom = combo ? comboZoomPunch : hitZoomPunch;
+        HitStyle st = GetStyle(kind);
+        if (st.dmgDisplay >= 0) damage = st.dmgDisplay;
 
         SpriteRenderer zsr = z.GetComponentInChildren<SpriteRenderer>();
         int layer = zsr != null ? zsr.sortingLayerID : 0;
         int order = zsr != null ? zsr.sortingOrder + sortingOffset : sortingOffset;
         Vector3 pos = z.transform.position;
 
-        PlayAnim(anim, pos, layer, order);
-        Burst(pos + (Vector3)anim.offset, spark, sparkCount, sparkSpeed, sparkSize, 0.3f, false, zsr);
+        // VFX hit sesuai jenis serangan. Ini juga yang tampil kalau zombie mati (tanpa VFX hancur khusus).
+        PlayAnim(st.anim, pos, layer, order);
+        Burst(pos + (Vector3)st.anim.offset, st.spark, st.sparkCount, sparkSpeed, sparkSize, 0.3f, false, zsr);
         if (showDamageNumber)
-            StartCoroutine(DamageNumber(pos, damage, combo ? stunnedDamageColor : damageColor, layer, order + 1,
-                                        combo ? comboDamageScale : 1f));
+            StartCoroutine(DamageNumber(pos, damage, st.dmgColor, layer, order + 1, st.dmgScale));
 
+        PlayHitSfx(kind);
+
+        if (st.zoom > 0f)
+        {
+            punch -= st.zoom;
+            punch = Mathf.Max(punch, -st.zoom * 1.5f);
+        }
+
+        // Zombie mati: tidak ada VFX/SFX hancur tambahan dan tidak di-bouncy.
+        if (!z.IsDead && bouncy)
+            Kick(z.transform, hitKick * st.kick);
+    }
+
+    void PlayHitSfx(HitKind kind)
+    {
         switch (kind)
         {
-            case HitKind.Stun:
-                PlaySfx(monkeyHitSfx);
-                break;
-            case HitKind.Combo:
+            case HitKind.PlayerStun:
                 if (comboHitSfx != null)
                 {
                     PlaySfx(comboHitSfx);
@@ -369,22 +464,15 @@ public class Combat_Fx : MonoBehaviour
                 }
                 else PlaySfx(playerHitSfx);
                 break;
+            case HitKind.MonkeyBasic:
+                PlaySfx(monkeyBasicSfx != null ? monkeyBasicSfx : monkeyHitSfx);
+                break;
+            case HitKind.MonkeyStun:
+                PlaySfx(monkeyHitSfx);
+                break;
             default:
                 PlaySfx(playerHitSfx);
                 break;
-        }
-
-        punch -= zoom;
-        punch = Mathf.Max(punch, -zoom * 1.5f);
-
-        if (z.IsDead)
-        {
-            PlayAnim(destroyAnim, pos, layer, order + 1);
-            PlaySfx(destroySfx);
-        }
-        else if (bouncy)
-        {
-            Kick(z.transform, hitKick * (combo ? comboKickMultiplier : 1f));
         }
     }
 
@@ -547,9 +635,9 @@ public class Combat_Fx : MonoBehaviour
     void OnValidate()
     {
         hitAnim?.Load();
-        destroyAnim?.Load();
-        stunAnim?.Load();
         comboAnim?.Load();
+        monkeyBasicAnim?.Load();
+        monkeyStunAnim?.Load();
     }
 #endif
 }

@@ -255,7 +255,8 @@ public class Upgrade_Manager : MonoBehaviour
                 if (monkeyCombat != null)
                 {
                     monkeyCombat.damage += Mathf.Max(1, whole);
-                    if (combatFx != null) combatFx.monkeyDamageDisplay = monkeyCombat.damage;
+                    // Combat_Fx: angka damage pukulan stun monyet (field di-rename dari monkeyDamageDisplay)
+                    if (combatFx != null) combatFx.monkeyStunDamageDisplay = monkeyCombat.damage;
                 }
                 break;
 
