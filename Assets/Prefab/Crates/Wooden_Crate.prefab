@@ -266,7 +266,7 @@ MonoBehaviour:
     dustLife: 0.45
   customVfxPrefab: {fileID: 0}
   customVfxLifetime: 2
-  openSfx: {fileID: 0}
+  openSfx: {fileID: 8300000, guid: 91fcb09e19e6d6c4c8c83e39b37c81d7, type: 3}
   sfxVolume: 1
 --- !u!114 &6723417225619616020
 MonoBehaviour:

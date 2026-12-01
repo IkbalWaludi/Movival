@@ -2140,6 +2140,10 @@ MonoBehaviour:
   pickupArcHeight: 30
   pickupEndScale: 0.6
   backpackPunchScale: 1.5
+  pickupSfx: {fileID: 8300000, guid: b4352e8e3967e6e4eb2ba4d9eaeba886, type: 3}
+  pickupSfxVolume: 1
+  pickupSfxPitch: 1
+  pickupSfxPitchRandom: 0.06
   closeMenuOnFeed: 1
   coins: 1250
   heartsFull: 4

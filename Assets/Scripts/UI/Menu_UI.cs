@@ -5,7 +5,7 @@
 // + tab Backpack bergaya tas: grid slot dari Player_Inventory (Food dan Drink jadi satu),
 //   pilih item untuk melihat detail + tombol Consume (Player) dan Feed Monkey (Monkey)
 // + quickbar Food (X) dan Drink (V) yang menampilkan icon + jumlah item
-// + efek pickup item dari crate (bounce, diam, meluncur ke icon Backpack)
+// + efek pickup item dari crate (bounce, diam, meluncur ke icon Backpack) + SFX pickup
 // + tab Upgrade: daftar upgrade yang dipilih tiap naik level (dari Upgrade_Manager)
 // + halaman Options (volume Master / Music / SFX) yang terhubung ke Audio_Manager.
 //
@@ -17,10 +17,13 @@
 // 4. Drag object Player (yang punya Player_Health, Player_Hunger, Player_Thirst, Player_Inventory)
 //    ke field masing-masing. Kalau dikosongkan, script mencari otomatis lewat FindFirstObjectByType.
 //    Upgrade Manager juga dicari otomatis kalau kosong.
-// 5. Pastikan ada Audio_Manager di scene (untuk halaman Options > volume).
-// 6. Tekan Play. Hotkey: B = Backpack, K = Upgrade, E = Menu (Input Manager lama).
-//    X (makan cepat) dan V (minum cepat) ditangani oleh Player_Inventory.
+// 5. Pastikan ada Audio_Manager di scene (untuk halaman Options > volume dan SFX pickup).
+// 6. Tekan Play. Menu dibuka lewat klik tombol di top bar (Backpack / Upgrade / Menu).
+//    Satu-satunya shortcut keyboard di script ini: TIDAK ADA.
+//    Shortcut item: X (makan cepat) dan V (minum cepat), ditangani oleh Player_Inventory.
 //    Volume: tombol Menu > tile "Options".
+// 7. SFX pickup: isi "Pickup Sfx" di header "SFX Pickup". Bunyi diputar saat ikon item
+//    tiba di Backpack (lewat Audio_Manager, jadi ikut slider volume SFX).
 // ============================================================
 using System.Collections;
 using System.Collections.Generic;
@@ -105,6 +108,15 @@ public class Menu_UI : MonoBehaviour
     [Range(0.2f, 1f)] public float pickupEndScale = 0.6f;
     [Tooltip("Seberapa besar ikon Backpack membesar saat item tiba.")]
     [Range(1.1f, 2f)] public float backpackPunchScale = 1.5f;
+
+    [Header("SFX Pickup")]
+    [Tooltip("Bunyi saat ikon item tiba di Backpack. Kosong = tanpa suara. Diputar lewat Audio_Manager (ikut slider SFX).")]
+    public AudioClip pickupSfx;
+    [Range(0f, 1f)] public float pickupSfxVolume = 1f;
+    [Tooltip("Pitch dasar bunyi pickup.")]
+    [Range(0.5f, 2f)] public float pickupSfxPitch = 1f;
+    [Tooltip("Variasi pitch acak (+/-) supaya tidak monoton saat banyak item masuk berurutan. 0 = tanpa variasi.")]
+    [Range(0f, 0.3f)] public float pickupSfxPitchRandom = 0.06f;
 
     [Header("Feed Monkey")]
     [Tooltip("Tutup menu setelah Feed Monkey, supaya animasi ikon dari player ke monyet terlihat (modal menutupi layar).")]
@@ -543,30 +555,35 @@ public class Menu_UI : MonoBehaviour
         // hunger + thirst bar (di atas hati)
         BuildStatBars();
 
-        // quickbar
+        // quickbar (label tombol hanya tampil di slot item: Food = X, Drink = V)
         var qb = P(canvasRt, "Quickbar", cGlass, 5);
         Place(qb.rectTransform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-16, 16), new Vector2(QuickbarW, 74));
         HL(qb.gameObject, 7, 10, 10, 10, 10, TextAnchor.MiddleCenter);
-        MakeSlot(qb.transform, iconSlotAccessory, "A", "ACC", slotColors[1]);
+        MakeSlot(qb.transform, iconSlotAccessory, "A", "ACC", slotColors[1], false);
         var div = P(qb.transform, "Divider", new Color(1, 1, 1, .28f)); div.rectTransform.sizeDelta = new Vector2(3, 54);
-        MakeSlot(qb.transform, iconSlotWeapon, "W", "Z", slotColors[0]);
+        MakeSlot(qb.transform, iconSlotWeapon, "W", "Z", slotColors[0], false);
         foodSlot = MakeConsumableSlot(qb.transform, iconSlotFood, "F", "X", slotColors[2]);
         drinkSlot = MakeConsumableSlot(qb.transform, iconSlotDrink, "D", "V", slotColors[3]);
-        MakeSlot(qb.transform, iconSlotCombo, "SP", "C", cLilac);
+        MakeSlot(qb.transform, iconSlotCombo, "SP", "C", cLilac, false);
 
-        // toggle kamera
+        // toggle kamera (tanpa shortcut keyboard)
         var stack = R("CamStack", canvasRt);
         Place(stack, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-(16 + QuickbarW + 8), 16), new Vector2(104, 74));
-        MakeToggle(stack, 0, iconCamLock, "L", "T", true);
-        MakeToggle(stack, 40, iconAutoOrbit, "O", "R", false);
+        MakeToggle(stack, 0, iconCamLock, "L", "CamLock", true);
+        MakeToggle(stack, 40, iconAutoOrbit, "O", "AutoOrbit", false);
     }
-    void MakeSlot(Transform parent, Sprite s, string letter, string key, Color tint)
+
+    // showKey = true hanya untuk slot item (Food X / Drink V). Slot lain tidak punya label shortcut.
+    void MakeSlot(Transform parent, Sprite s, string letter, string key, Color tint, bool showKey)
     {
         var slotImg = P(parent, "Slot" + key, Color.Lerp(tint, Color.black, .45f), 3);
         slotImg.rectTransform.sizeDelta = new Vector2(54, 54);
         Ico(slotImg.transform, s, letter, 7);
-        var k = T(slotImg.transform, key, 11, cText, TextAlignmentOptions.TopLeft);
-        Stretch(k.rectTransform, 6, 0, 0, 3);
+        if (showKey)
+        {
+            var k = T(slotImg.transform, key, 11, cText, TextAlignmentOptions.TopLeft);
+            Stretch(k.rectTransform, 6, 0, 0, 3);
+        }
         B(slotImg, null);
     }
 
@@ -574,7 +591,7 @@ public class Menu_UI : MonoBehaviour
     // Susunan child: [0] icon/huruf bawaan, [1] ItemIcon, [2] label tombol, [3] jumlah.
     QuickSlotView MakeConsumableSlot(Transform parent, Sprite s, string letter, string key, Color tint)
     {
-        MakeSlot(parent, s, letter, key, tint);
+        MakeSlot(parent, s, letter, key, tint, true);
         var slotTr = parent.GetChild(parent.childCount - 1);
 
         var v = new QuickSlotView();
@@ -628,9 +645,10 @@ public class Menu_UI : MonoBehaviour
         v.count.text = pick != null ? "x" + inventory.CountOf(pick) : "";
     }
 
-    void MakeToggle(RectTransform parent, float y, Sprite s, string letter, string key, bool on)
+    // Toggle tampilan saja (klik mouse). Tidak ada shortcut keyboard, jadi tidak ada label tombol.
+    void MakeToggle(RectTransform parent, float y, Sprite s, string letter, string id, bool on)
     {
-        var img = P(parent, "Toggle" + key, cGlass, 3);
+        var img = P(parent, "Toggle" + id, cGlass, 3);
         Place(img.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -y), new Vector2(104, 34));
         var ic = R("Icon", img.transform);
         Place(ic, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(6, 0), new Vector2(24, 24));
@@ -641,7 +659,7 @@ public class Menu_UI : MonoBehaviour
         System.Action apply = () =>
         {
             img.color = on ? RGB(20, 120, 84, .93f) : cGlass;
-            txt.text = (on ? "ON" : "OFF") + " [" + key + "]";
+            txt.text = on ? "ON" : "OFF";
             txt.color = on ? RGB(201, 255, 230) : cMuted;
         };
         apply();
@@ -1207,10 +1225,24 @@ public class Menu_UI : MonoBehaviour
 
         Destroy(fx.gameObject);
         punchStart = Time.unscaledTime; // backpack bounce + membesar (dianimasikan di Update)
+        PlayPickupSfx();                // bunyi saat item tiba di Backpack
+    }
+
+    // SFX pickup lewat Audio_Manager (ikut slider SFX). Kosong = tidak ada suara.
+    void PlayPickupSfx()
+    {
+        if (pickupSfx == null) return;
+        if (Audio_Manager.Instance == null) return;
+
+        float pitch = pickupSfxPitch;
+        if (pickupSfxPitchRandom > 0f)
+            pitch += Random.Range(-pickupSfxPitchRandom, pickupSfxPitchRandom);
+        Audio_Manager.Instance.PlaySFX(pickupSfx, pickupSfxVolume, pitch);
     }
 
     // =====================================================
-    // UPDATE: hotkey + animasi
+    // UPDATE: animasi saja (tidak ada shortcut keyboard; menu dibuka lewat klik top bar).
+    // Shortcut item X / V ada di Player_Inventory.
     // =====================================================
     float clockT;
     void Update()
@@ -1239,13 +1271,6 @@ public class Menu_UI : MonoBehaviour
         }
         clockT += Time.unscaledDeltaTime;
         if (clockT > 15f && timeText != null) { clockT = 0; timeText.text = System.DateTime.Now.ToString("HH:mm"); }
-
-#if ENABLE_LEGACY_INPUT_MANAGER
-        if (Input.GetKeyDown(KeyCode.B)) OpenModal(Tab.Backpack);
-        if (Input.GetKeyDown(KeyCode.K)) OpenModal(Tab.Upgrade);
-        // E dipakai juga untuk membuka crate: jangan buka menu kalau ada crate yang bisa dibuka
-        if (Input.GetKeyDown(KeyCode.E) && !Crate_Interaction.BlocksKey(KeyCode.E)) OpenModal(Tab.Menu);
-#endif
     }
 
     // Hanya dipakai saat testing tanpa Player_Health (geser slider heartsFull di Inspector).
