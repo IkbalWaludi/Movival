@@ -683,6 +683,12 @@ MonoBehaviour:
     arriveTime: 0.18
     arrivePunch: 1.35
     sortingOrderOffset: 10
+  playerEatSfx: {fileID: 8300000, guid: 1c26b7e7e7265ac4d912aaed639a7923, type: 3}
+  playerDrinkSfx: {fileID: 8300000, guid: 077cdd6e917880c449e9bd5b495070fc, type: 3}
+  monkeyEatSfx: {fileID: 8300000, guid: a586680db976e1a45892ceaeb93bb127, type: 3}
+  monkeyDrinkSfx: {fileID: 8300000, guid: ea9eb495cc6773d448817af17e13cf1a, type: 3}
+  eatDrinkSfxVolume: 1
+  eatDrinkPitchRandom: 0.05
 --- !u!114 &317271938
 MonoBehaviour:
   m_ObjectHideFlags: 0

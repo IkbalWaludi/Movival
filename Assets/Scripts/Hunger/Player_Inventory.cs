@@ -14,6 +14,8 @@ using UnityEngine.InputSystem;
 ///   (hunger/thirst/HP monyet) diterapkan saat ikon tiba.
 /// - Hotkey: X = makan Food pertama yang berguna, V = minum Drink pertama yang berguna.
 ///   Tidak aktif saat player mati atau Menu_UI terbuka.
+/// - SFX makan / minum: 4 klip global di komponen ini (player eat/drink, monkey eat/drink),
+///   dipilih berdasarkan Item_Type (Food = eat, Drink = drink). Tidak perlu diisi per item.
 /// </summary>
 [DisallowMultipleComponent]
 public class Player_Inventory : MonoBehaviour
@@ -41,6 +43,19 @@ public class Player_Inventory : MonoBehaviour
     public Monkey_Thirst monkeyThirst;
     [Tooltip("Pengaturan animasi ikon melayang dari Player ke Monkey.")]
     public Monkey_Feed_Fx.Settings feedFx = new Monkey_Feed_Fx.Settings();
+
+    [Header("SFX Makan / Minum")]
+    [Tooltip("Dimainkan saat player makan item bertipe Food.")]
+    public AudioClip playerEatSfx;
+    [Tooltip("Dimainkan saat player minum item bertipe Drink.")]
+    public AudioClip playerDrinkSfx;
+    [Tooltip("Dimainkan saat ikon Food tiba di monyet. Kosong = monyet tidak bersuara.")]
+    public AudioClip monkeyEatSfx;
+    [Tooltip("Dimainkan saat ikon Drink tiba di monyet. Kosong = monyet tidak bersuara.")]
+    public AudioClip monkeyDrinkSfx;
+    [Range(0f, 1f)] public float eatDrinkSfxVolume = 1f;
+    [Tooltip("Variasi pitch acak (0 = tanpa variasi).")]
+    [Range(0f, 0.3f)] public float eatDrinkPitchRandom = 0.05f;
 
     /// <summary>Isi inventory berubah (tambah / pakai).</summary>
     public event Action Changed;
@@ -176,7 +191,7 @@ public class Player_Inventory : MonoBehaviour
         s.count--;
         if (s.count <= 0) { s.item = null; s.count = 0; }
 
-        PlayUseSfx(item);
+        PlayUseSfx(item, false);
         if (ItemConsumed != null) ItemConsumed(item);
         if (Changed != null) Changed();
         return true;
@@ -255,7 +270,7 @@ public class Player_Inventory : MonoBehaviour
             if (mt != null && item.thirstRestore > 0) mt.Restore(item.thirstRestore);
             if (item.healAmount > 0) mh.Heal(item.healAmount);
         }
-        if (this != null) PlayUseSfx(item);
+        if (this != null) PlayUseSfx(item, true);
     }
 
     // Cari Monkey_Health (dibatasi 1x/detik kalau belum ketemu), lalu Hunger/Thirst di object yang sama
@@ -271,12 +286,33 @@ public class Player_Inventory : MonoBehaviour
         if (monkeyThirst == null) monkeyThirst = monkeyHealth.GetComponent<Monkey_Thirst>();
     }
 
-    void PlayUseSfx(Item_Data item)
+    // =====================================================
+    // SFX MAKAN / MINUM
+    // =====================================================
+    // Klip dipilih dari tipe item (Food = eat, Drink = drink) dan siapa yang memakai.
+    // Cadangan: kalau klip global kosong, pakai Item_Data.useSfx (kalau ada).
+    void PlayUseSfx(Item_Data item, bool forMonkey)
     {
-        if (item.useSfx == null) return;
-        if (Audio_Manager.Instance != null)
-            Audio_Manager.Instance.PlaySFX(item.useSfx, item.sfxVolume);
+        if (item == null) return;
+
+        AudioClip clip;
+        if (item.type == Item_Type.Food)
+            clip = forMonkey ? monkeyEatSfx : playerEatSfx;
         else
-            AudioSource.PlayClipAtPoint(item.useSfx, transform.position, item.sfxVolume);
+            clip = forMonkey ? monkeyDrinkSfx : playerDrinkSfx;
+
+        float vol = eatDrinkSfxVolume;
+        if (clip == null && !forMonkey && item.useSfx != null)
+        {
+            clip = item.useSfx;
+            vol = item.sfxVolume;
+        }
+        if (clip == null) return;
+
+        float pitch = 1f + UnityEngine.Random.Range(-eatDrinkPitchRandom, eatDrinkPitchRandom);
+        if (Audio_Manager.Instance != null)
+            Audio_Manager.Instance.PlaySFX(clip, vol, pitch);
+        else
+            AudioSource.PlayClipAtPoint(clip, transform.position, vol);
     }
 }
