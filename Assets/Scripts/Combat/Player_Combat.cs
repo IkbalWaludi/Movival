@@ -8,11 +8,11 @@ using UnityEngine;
 ///  2) Mendarat -> langsung memukul (damage normal 1, atau 2 kalau zombie sedang stun).
 ///  3) HOLD: diam sejenak; tombol gerak (setelah Hold Skip Min Time) memutus jeda.
 /// Semua angka bisa diatur di Inspector. Field yang juga diubah script lain (Upgrade_Manager) memakai nilai
-/// Inspector sebagai nilai awal, lalu naik selama game berjalan. Jump_Visual dan Jump_Trail ditambahkan otomatis.
+/// Inspector sebagai nilai awal, lalu naik selama game berjalan. Jump_Visual ditambahkan otomatis;
+/// Jump_Trail OPSIONAL: tambahkan manual lewat Add Component kalau ingin trail.
 /// </summary>
 [RequireComponent(typeof(Player_Movement))]
 [RequireComponent(typeof(Jump_Visual))]
-[RequireComponent(typeof(Jump_Trail))]
 public class Player_Combat : MonoBehaviour
 {
     // ---- Target (dibaca juga oleh Combat_Aim_Fx dan Upgrade_Manager) ----
@@ -106,7 +106,7 @@ public class Player_Combat : MonoBehaviour
         rb = GetComponent<Rigidbody2D>();
         jump = GetComponent<Jump_Visual>();
         if (jump == null) jump = gameObject.AddComponent<Jump_Visual>();
-        if (GetComponent<Jump_Trail>() == null) gameObject.AddComponent<Jump_Trail>();   // trail saat melompat
+        // Jump_Trail sengaja TIDAK ditambahkan otomatis: pasang manual lewat Add Component kalau ingin trail.
         ownCols = GetComponentsInChildren<Collider2D>();
         baseDashSpeed = Mathf.Max(1f, dashSpeed);
     }

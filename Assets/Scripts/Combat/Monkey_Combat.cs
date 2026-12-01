@@ -7,12 +7,12 @@ using UnityEngine;
 /// Serangan monyet: Klik Kanan -> melompat ke kepala zombie (target terdekat dari kursor), memberi damage + stun,
 /// lompat tinggi ke udara, lalu jatuh ke tanah di sisi player. Pasang di Monkey (bersama Monkey_Movement).
 /// Semua angka bisa diatur di Inspector. Field yang juga diubah script lain (Upgrade_Manager) memakai nilai
-/// Inspector sebagai nilai awal, lalu naik selama game berjalan. Jump_Visual dan Jump_Trail ditambahkan otomatis.
+/// Inspector sebagai nilai awal, lalu naik selama game berjalan. Jump_Visual ditambahkan otomatis;
+/// Jump_Trail OPSIONAL: tambahkan manual lewat Add Component kalau ingin trail.
 /// Jarak target diukur dari PLAYER (Monkey_Movement.target).
 /// </summary>
 [RequireComponent(typeof(Monkey_Movement))]
 [RequireComponent(typeof(Jump_Visual))]
-[RequireComponent(typeof(Jump_Trail))]
 public class Monkey_Combat : MonoBehaviour
 {
     // ---- Target (dibaca juga oleh Upgrade_Manager) ----
@@ -96,7 +96,7 @@ public class Monkey_Combat : MonoBehaviour
         rb = GetComponent<Rigidbody2D>();
         jump = GetComponent<Jump_Visual>();
         if (jump == null) jump = gameObject.AddComponent<Jump_Visual>();
-        if (GetComponent<Jump_Trail>() == null) gameObject.AddComponent<Jump_Trail>();   // trail saat melompat
+        // Jump_Trail sengaja TIDAK ditambahkan otomatis: pasang manual lewat Add Component kalau ingin trail.
         ownCols = GetComponentsInChildren<Collider2D>();
     }
 

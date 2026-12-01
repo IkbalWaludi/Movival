@@ -144,6 +144,8 @@ GameObject:
   - component: {fileID: 317271939}
   - component: {fileID: 317271940}
   - component: {fileID: 317271941}
+  - component: {fileID: 317271942}
+  - component: {fileID: 317271944}
   m_Layer: 3
   m_Name: Player
   m_TagString: Untagged
@@ -730,21 +732,27 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 794257617549d6e41ae4ca77c857c29c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  targetRange: 6
+  targetRange: 4
   maxCursorDistance: 3
   enemyMask:
     serializedVersion: 2
     m_Bits: 4294967295
   cam: {fileID: 519420031}
-  dashSpeed: 18
-  stopDistance: 0.1
-  hitGap: 0.15
-  fallbackGap: 0.35
-  maxDashTime: 0.5
-  cooldown: 0.35
+  blockWhenPointerOverUI: 1
+  jumpTime: 0.35
+  dashSpeed: 6
+  heightFactor: 0.2
+  minHeight: 0
+  maxHeight: 0.25
+  stopDistance: 0.7
+  landSquash: 0.25
   normalDamage: 1
   stunnedDamage: 2
-  blockWhenPointerOverUI: 1
+  fallbackGap: 0.45
+  cooldown: 0.6
+  attackHold: 0.4
+  holdSkipMinTime: 0.25
+  holdSkipOnMoveInput: 1
   debugLog: 0
 --- !u!114 &317271941
 MonoBehaviour:
@@ -764,6 +772,44 @@ MonoBehaviour:
   expGrowthPerLevel: 5
   gainFromZombieKills: 1
   expMultiplier: 1
+--- !u!114 &317271942
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 317271923}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 57c904a09a74f39489832a76f678a1fc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+--- !u!114 &317271944
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 317271923}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 74aa591983f807848889c6b968dae971, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  trailEnabled: 1
+  anchor: 1
+  minHeight: 0.02
+  feetOffset: {x: 0, y: -0.38}
+  bodyOffset: {x: 0, y: 0}
+  mirrorOffsetWhenFlipped: 1
+  time: 0.25
+  startWidth: 0.2
+  endWidth: 0
+  startColor: {r: 1, g: 1, b: 1, a: 0.7}
+  endColor: {r: 1, g: 1, b: 1, a: 0}
+  minVertexDistance: 0.02
+  sortingOffset: -1
+  material: {fileID: 0}
 --- !u!1 &519420028
 GameObject:
   m_ObjectHideFlags: 0
@@ -1401,6 +1447,8 @@ GameObject:
   - component: {fileID: 858066495}
   - component: {fileID: 858066494}
   - component: {fileID: 858066498}
+  - component: {fileID: 858066499}
+  - component: {fileID: 858066500}
   m_Layer: 0
   m_Name: Monkey
   m_TagString: Untagged
@@ -1799,19 +1847,66 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 43ad281679be7fe4c89d2639b78a9fd7, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  targetRange: 6
+  targetRange: 4
   maxCursorDistance: 3
   enemyMask:
     serializedVersion: 2
     m_Bits: 4294967295
-  cam: {fileID: 519420031}
-  dashSpeed: 16
-  stopDistance: 0.6
-  maxDashTime: 0.7
-  cooldown: 1.5
+  cam: {fileID: 0}
+  blockWhenPointerOverUI: 1
   damage: 1
   stunDuration: 2
-  blockWhenPointerOverUI: 1
+  cooldown: 1.5
+  jumpSpeed: 7
+  headHeight: 0.9
+  approachArc: 0.8
+  minApproachTime: 0.3
+  maxApproachTime: 0.6
+  hitPause: 0.12
+  hitSquash: 0.3
+  airHeight: 2.5
+  airTime: 0.55
+  landOffset: 1.2
+  landRecovery: 0.12
+  landSquash: 0.35
+--- !u!114 &858066499
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 858066488}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 57c904a09a74f39489832a76f678a1fc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+--- !u!114 &858066500
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 858066488}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 74aa591983f807848889c6b968dae971, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  trailEnabled: 1
+  anchor: 0
+  minHeight: 0.02
+  feetOffset: {x: 0, y: 0}
+  bodyOffset: {x: 0, y: 0}
+  mirrorOffsetWhenFlipped: 1
+  time: 0.25
+  startWidth: 0.2
+  endWidth: 0
+  startColor: {r: 1, g: 1, b: 1, a: 0.7}
+  endColor: {r: 1, g: 1, b: 1, a: 0}
+  minVertexDistance: 0.02
+  sortingOffset: -1
+  material: {fileID: 0}
 --- !u!1 &965134511
 GameObject:
   m_ObjectHideFlags: 0

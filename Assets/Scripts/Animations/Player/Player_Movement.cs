@@ -16,8 +16,7 @@ using UnityEngine.InputSystem;
 /// lalu klik kanan komponen > "Auto Assign dari Daftar Sheet".
 ///
 /// Event OnRunFrame(frameIndex) aktif tiap frame animasi lari berganti (dipakai Player_Footsteps).
-/// SetDashing(true) dipakai Player_Combat: input gerak dimatikan, animasi run ditahan di AirFrame
-/// (tidak maju frame, tidak memicu OnRunFrame sehingga tanpa bunyi langkah di udara).
+/// SetDashing(true) dipakai Player_Combat: input gerak dimatikan, animasi run tetap main.
 /// </summary>
 public class Player_Movement : MonoBehaviour
 {
@@ -122,11 +121,6 @@ public class Player_Movement : MonoBehaviour
     public DirectionSet run;
     [Min(0.01f)] public float runFrameDelay = 0.08f;
 
-    [Header("Di Udara (saat dash)")]
-    [Tooltip("Frame animasi lari yang ditahan selama dash/di udara (mulai dari 0). " +
-             "Kalau lebih besar dari jumlah frame, otomatis dipakai frame terakhir.")]
-    [Min(0)] public int airFrame = 0;
-
     [Header("Transisi Arah")]
     [Tooltip("Saat ganti arah, lanjutkan di frame ke-n yang sama (tidak mulai dari frame 0). " +
              "Cocok kalau semua arah punya jumlah frame sama.")]
@@ -209,7 +203,7 @@ public class Player_Movement : MonoBehaviour
 
     private void ReadMovement()
     {
-        // Saat dash: gerak dipegang Player_Combat. Input diabaikan, animasi run ditahan di AirFrame,
+        // Saat dash: gerak dipegang Player_Combat. Input diabaikan, animasi run tetap main,
         // arah hadap diatur lewat SetFacing.
         if (dashing)
         {
@@ -395,15 +389,6 @@ public class Player_Movement : MonoBehaviour
         currentFlip = flip;
         ApplyFlip(currentFlip);
 
-        // Di udara (dash): tahan satu frame, tidak maju frame, tidak memicu OnRunFrame
-        if (dashing)
-        {
-            frameIndex = Mathf.Min(airFrame, currentAnim.frames.Length - 1);
-            ShowFrame();
-            timer = 0f;
-            return;
-        }
-
         float delay = isMoving ? runFrameDelay : idleFrameDelay;
         timer += Time.deltaTime;
 
@@ -455,7 +440,7 @@ public class Player_Movement : MonoBehaviour
         canMove = value;
     }
 
-    /// <summary>Dipakai Player_Combat: true = gerak dipegang script lain (dash), animasi run ditahan di AirFrame.</summary>
+    /// <summary>Dipakai Player_Combat: true = gerak dipegang script lain (dash), animasi run tetap main.</summary>
     public void SetDashing(bool on)
     {
         dashing = on;

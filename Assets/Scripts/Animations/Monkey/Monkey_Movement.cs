@@ -15,7 +15,7 @@ using UnityEngine.UI;
 /// - Opsional: menghindari rintangan (isi Obstacle Mask).
 ///
 /// SetOverride(true) dipakai Monkey_Combat: AI follow berhenti, gerak dipegang script lain (dash),
-/// animasi run ditahan di AirFrame (tidak maju frame).
+/// animasi run tetap main.
 ///
 /// Pasang cepat: isi daftar "Sheets Untuk Auto Assign" dengan semua PNG (idle_* dan run_*),
 /// lalu klik kanan komponen > "Auto Assign dari Daftar Sheet".
@@ -172,11 +172,6 @@ public class Monkey_Movement : MonoBehaviour
     [Tooltip("Animasi lari ikut menyesuaikan kecepatan (lebih cepat saat menyusul).")]
     public bool scaleRunAnimBySpeed = true;
 
-    [Header("Di Udara (saat dash)")]
-    [Tooltip("Frame animasi lari yang ditahan selama dash/di udara (mulai dari 0). " +
-             "Kalau lebih besar dari jumlah frame, otomatis dipakai frame terakhir.")]
-    [Min(0)] public int airFrame = 0;
-
     [Header("Transisi Arah")]
     [Tooltip("Saat ganti arah, lanjutkan di frame ke-n yang sama (tidak mulai dari frame 0).")]
     public bool keepFrameOnDirectionChange = true;
@@ -202,6 +197,7 @@ public class Monkey_Movement : MonoBehaviour
     private const float RunStartSpeed = 0.2f;   // di atas ini: mulai animasi run
     private const float RunStopSpeed = 0.08f;   // di bawah ini: kembali ke idle
     private const float WobbleFadeDistance = 2f; // liukan memudar saat dekat player
+
     private SpriteRenderer spriteRenderer;
     private Image uiImage;
     private Rigidbody2D rb;
@@ -246,7 +242,7 @@ public class Monkey_Movement : MonoBehaviour
 
     private void Update()
     {
-        // Dipegang script lain (dash Monkey_Combat): AI & gerak berhenti, animasi run ditahan di AirFrame
+        // Dipegang script lain (dash Monkey_Combat): AI & gerak berhenti, animasi run tetap main
         if (overridden)
         {
             isRunning = true;
@@ -616,15 +612,6 @@ public class Monkey_Movement : MonoBehaviour
         }
 
         ApplyFlip(flip);
-
-        // Di udara (dash/override): tahan satu frame, tidak maju frame
-        if (overridden)
-        {
-            frameIndex = Mathf.Min(airFrame, currentAnim.frames.Length - 1);
-            ShowFrame();
-            timer = 0f;
-            return;
-        }
 
         float delay = idleFrameDelay;
         if (isRunning)
