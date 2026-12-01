@@ -1077,6 +1077,7 @@ GameObject:
   m_Component:
   - component: {fileID: 610997061}
   - component: {fileID: 610997060}
+  - component: {fileID: 610997062}
   m_Layer: 0
   m_Name: VFX
   m_TagString: Untagged
@@ -1173,6 +1174,53 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &610997062
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 610997059}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2a347c444e1847e4db3d4c04b392fe6b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  player: {fileID: 317271940}
+  cam: {fileID: 519420031}
+  previewExtraRange: 4
+  keepTargetWhileDashing: 1
+  autoSize: 0
+  autoSizeScale: 0.6
+  minSize: 0.9
+  maxSize: 3
+  fixedSize: 0.75
+  centerOffset: {x: 0, y: 0}
+  inRangeColor: {r: 0.3137255, g: 1, b: 0.54901963, a: 1}
+  outRangeColor: {r: 1, g: 0.3137255, b: 0.3137255, a: 1}
+  flashColor: {r: 1, g: 1, b: 1, a: 1}
+  flashTime: 0.1
+  lockTime: 0.3
+  lockStartExtraScale: 1
+  lockSpinDegrees: 90
+  spinSpeed: 50
+  breathAmount: 0.1
+  breathSpeed: 8
+  punchStrength: 0.35
+  punchTime: 0.25
+  showGroundRing: 1
+  groundRingScale: 0.9
+  groundRingSquash: 0.45
+  groundRingAlpha: 0.75
+  showDistanceLabel: 1
+  distanceFormat: '{0:0.0} m'
+  tooFarText: TOO FAR
+  labelFontSize: 2.5
+  labelGap: 0.3
+  sortingOffset: 6
+  lockSfx: {fileID: 0}
+  lockSfxVolume: 0.25
+  lockSfxPitch: 1.5
 --- !u!1 &619394800
 GameObject:
   m_ObjectHideFlags: 0
