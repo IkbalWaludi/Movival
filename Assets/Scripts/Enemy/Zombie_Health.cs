@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 
 // Health zombie: damage, efek kena pukul, stun, health bar di atas kepala, mati lalu memudar.
+// Kalau Zombie_Controller punya animasi death, fade baru mulai setelah animasi death selesai.
 public class Zombie_Health : MonoBehaviour, IDamageable
 {
     [Header("Health")]
@@ -12,15 +13,20 @@ public class Zombie_Health : MonoBehaviour, IDamageable
     [Min(0)] public int expReward = 10;
 
     [Header("Efek kena pukul")]
+    [Tooltip("Matikan kalau animasi Hit sudah dipakai (warna merah tidak diperlukan lagi).")]
+    public bool tintOnHit = true;
     public Color hitColor = new Color(1f, 0.4f, 0.4f, 1f);
     public float hitFlashTime = 0.1f;
     public float knockbackDistance = 0.15f;  // dorongan kecil menjauh dari penyerang
 
     [Header("Stun")]
+    [Tooltip("Matikan kalau animasi Stun sudah dipakai (warna biru tidak diperlukan lagi).")]
+    public bool tintOnStun = true;
     public Color stunColor = new Color(0.6f, 0.8f, 1f, 1f);   // warna zombie selama stun
 
     [Header("Saat mati")]
-    public float fadeDelay = 1f;             // diam dulu sebelum memudar
+    [Tooltip("Diam dulu sebelum memudar. Dihitung sejak animasi death selesai (kalau ada), atau sejak mati.")]
+    public float fadeDelay = 1f;
     public float fadeTime = 0.6f;
 
     [Header("Health bar (di atas kepala)")]
@@ -45,6 +51,7 @@ public class Zombie_Health : MonoBehaviour, IDamageable
     public static event Action<Zombie_Health> AnyDied;
 
     SpriteRenderer sr;
+    Zombie_Controller ctrl;
     Color baseColor = Color.white;
     float flashUntil;
     float stunUntil;
@@ -58,6 +65,7 @@ public class Zombie_Health : MonoBehaviour, IDamageable
     {
         CurrentHealth = maxHealth;
         sr = GetComponentInChildren<SpriteRenderer>();
+        ctrl = GetComponent<Zombie_Controller>();
         if (sr != null) baseColor = sr.color;
         BuildBar();
         UpdateBar();
@@ -67,6 +75,13 @@ public class Zombie_Health : MonoBehaviour, IDamageable
     {
         if (IsDead)
         {
+            // Tunggu animasi death selesai dulu: hitung mundur fadeDelay baru mulai setelah itu
+            if (ctrl != null && ctrl.HasDeathAnim && !ctrl.DeathAnimDone)
+            {
+                deathTime = Time.time;
+                return;
+            }
+
             float t = Time.time - deathTime;
             if (t > fadeDelay)
             {
@@ -85,8 +100,8 @@ public class Zombie_Health : MonoBehaviour, IDamageable
         {
             if (flashUntil > 0f && Time.time >= flashUntil) flashUntil = 0f;
 
-            // Selama tidak sedang flash kena pukul: warna stun atau warna asli
-            if (flashUntil <= 0f) sr.color = IsStunned ? stunColor : baseColor;
+            // Selama tidak sedang flash kena pukul: warna stun (kalau aktif) atau warna asli
+            if (flashUntil <= 0f) sr.color = (IsStunned && tintOnStun) ? stunColor : baseColor;
         }
     }
 
@@ -108,7 +123,7 @@ public class Zombie_Health : MonoBehaviour, IDamageable
 
         CurrentHealth = Mathf.Max(0, CurrentHealth - amount);
 
-        if (sr != null)
+        if (sr != null && tintOnHit)
         {
             sr.color = hitColor;
             flashUntil = Time.time + hitFlashTime;
@@ -138,6 +153,7 @@ public class Zombie_Health : MonoBehaviour, IDamageable
         deathTime = Time.time;
         if (sr != null) sr.color = baseColor;
 
+        // Collider mati supaya zombie yang sedang sekarat tidak bisa dibidik / dipukul lagi
         foreach (var col in GetComponentsInChildren<Collider2D>())
             col.enabled = false;
         if (barRoot != null) barRoot.gameObject.SetActive(false);

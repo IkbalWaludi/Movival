@@ -4,13 +4,19 @@ using UnityEngine;
 
 /// <summary>
 /// AI + animasi zombie: diam -> mengejar player -> menyerang saat dekat.
-/// Animasi idle / walk / attack, masing-masing 8 arah, diatur di Inspector seperti Player_Movement
-/// (satu slot per arah: drag PNG sheet, frames terisi otomatis).
+/// Animasi idle / walk / attack / hit / stun / death, masing-masing 8 arah, diatur di Inspector
+/// seperti Player_Movement (satu slot per arah: drag PNG sheet, frames terisi otomatis).
 ///
-/// Saat Zombie_Health.IsStunned: zombie diam total (tidak mengejar, tidak menyerang).
+/// Prioritas animasi: Dead > Stun > Hit > Attack > Walk / Idle.
+/// - Hit   : diputar sekali saat kena damage (zombie berhenti sebentar), lalu kembali ke AI.
+///           Tidak memutus serangan yang sedang berjalan kecuali "Hit Interrupts Attack" aktif.
+/// - Stun  : diputar selama Zombie_Health.IsStunned (loop, atau tahan di frame terakhir).
+/// - Death : diputar sekali lalu tahan di frame terakhir. Zombie_Health menunggu animasi selesai
+///           (DeathAnimDone) sebelum memudar dan dihapus.
+/// Slot yang kosong aman: hit kosong = dilewati, stun kosong = pakai idle, death kosong = langsung memudar.
 ///
 /// Pasang cepat: isi daftar "Sheets Untuk Auto Assign" dengan semua PNG
-/// (idle_*, walk_*, attack_*), lalu klik kanan komponen > "Auto Assign dari Daftar Sheet".
+/// (idle_*, walk_*, attack_*, hit_*, stun_*, death_*), lalu klik kanan komponen > "Auto Assign dari Daftar Sheet".
 /// </summary>
 [RequireComponent(typeof(SpriteRenderer))]
 [RequireComponent(typeof(Zombie_Health))]
@@ -18,7 +24,7 @@ public class Zombie_Controller : MonoBehaviour
 {
     // Urutan searah jarum jam, mulai dari menghadap kamera (sama seperti Player_Movement)
     public enum Dir { Front, FrontRight, Right, BackRight, Back, BackLeft, Left, FrontLeft }
-    public enum State { Idle, Walk, Attack, Dead }
+    public enum State { Idle, Walk, Attack, Dead, Hit, Stun }
 
     [System.Serializable]
     public class SpriteAnim
@@ -135,6 +141,23 @@ public class Zombie_Controller : MonoBehaviour
     public DirectionSet attack;
     [Min(0.01f)] public float attackFrameDelay = 0.08f;
 
+    [Header("Hit (8 arah) - diputar sekali saat kena damage")]
+    public DirectionSet hit;
+    [Min(0.01f)] public float hitFrameDelay = 0.06f;
+    [Tooltip("Kalau aktif, kena hit saat menyerang membatalkan serangan. Matikan supaya zombie tetap bisa menyerang " +
+             "walau terus dipukul.")]
+    public bool hitInterruptsAttack = false;
+
+    [Header("Stun (8 arah) - selama Zombie_Health.IsStunned")]
+    public DirectionSet stun;
+    [Min(0.01f)] public float stunFrameDelay = 0.12f;
+    [Tooltip("Aktif = animasi stun diulang selama stun. Mati = diputar sekali lalu tahan di frame terakhir.")]
+    public bool stunLoop = true;
+
+    [Header("Death (8 arah) - diputar sekali, tahan di frame terakhir")]
+    public DirectionSet death;
+    [Min(0.01f)] public float deathFrameDelay = 0.1f;
+
     [Header("Transisi Arah")]
     [Tooltip("Saat ganti arah, lanjutkan di frame ke-n yang sama (tidak mulai dari frame 0). " +
              "Cocok kalau semua arah punya jumlah frame sama.")]
@@ -146,13 +169,23 @@ public class Zombie_Controller : MonoBehaviour
 
 #if UNITY_EDITOR
     [Header("Pasang Cepat (khusus Editor)")]
-    [Tooltip("Drag SEMUA PNG sekaligus (idle_*, walk_*, attack_*). Lalu klik kanan komponen > Auto Assign dari Daftar Sheet.")]
+    [Tooltip("Drag SEMUA PNG sekaligus (idle_*, walk_*, attack_*, hit_*, stun_*, death_*). " +
+             "Lalu klik kanan komponen > Auto Assign dari Daftar Sheet.")]
     [SerializeField] private Texture2D[] sheetsUntukAutoAssign;
 #endif
 
     // ===== Info dari luar =====
     public State CurrentState => state;
     public Dir CurrentFacing => dir;
+
+    /// <summary>Ada animasi death untuk arah hadap sekarang?</summary>
+    public bool HasDeathAnim
+    {
+        get { bool f; return Has(Resolve(death, dir, out f)); }
+    }
+
+    /// <summary>True kalau animasi death sudah selesai (atau tidak ada animasi death). Dipakai Zombie_Health.</summary>
+    public bool DeathAnimDone => deathDone;
 
     public event System.Action<Zombie_Controller> Gone;     // dipanggil saat zombie mati / dihapus
 
@@ -170,6 +203,7 @@ public class Zombie_Controller : MonoBehaviour
     private float findTimer;
     private bool hitDone;
     private bool goneRaised;
+    private bool deathDone;
 
     private Transform cachedTarget;
     private IDamageable targetDamage;
@@ -190,6 +224,7 @@ public class Zombie_Controller : MonoBehaviour
         speed = moveSpeed * Random.Range(1f - speedVariation, 1f + speedVariation);
         timer = Random.value * idleFrameDelay;       // supaya zombie tidak berayun serempak
         health.Died += OnDied;
+        health.Damaged += OnDamaged;
     }
 
     private void OnEnable() { all.Add(this); }
@@ -197,14 +232,34 @@ public class Zombie_Controller : MonoBehaviour
 
     private void OnDestroy()
     {
-        if (health != null) health.Died -= OnDied;
+        if (health != null)
+        {
+            health.Died -= OnDied;
+            health.Damaged -= OnDamaged;
+        }
         RaiseGone();
     }
 
     private void OnDied()
     {
         state = State.Dead;
-        RaiseGone();
+        forceRestart = true;                     // animasi death mulai dari frame 0
+        deathDone = false;
+        RaiseGone();                             // zombie dianggap hilang dari gameplay begitu mati
+    }
+
+    // Kena damage (belum mati): putar animasi hit
+    private void OnDamaged(Vector2 from)
+    {
+        if (health == null || health.CurrentHealth <= 0) return;   // damage mematikan -> biar Died yang urus
+        if (state == State.Dead || state == State.Stun) return;
+        if (state == State.Attack && !hitInterruptsAttack) return;
+
+        bool flip;
+        if (!Has(Resolve(hit, dir, out flip))) return;             // tidak ada animasi hit: abaikan
+
+        state = State.Hit;
+        forceRestart = true;                                       // hit beruntun mengulang dari frame 0
     }
 
     private void RaiseGone()
@@ -217,14 +272,27 @@ public class Zombie_Controller : MonoBehaviour
     // =========================================================
     private void Update()
     {
-        if (state == State.Dead) return;
+        // Mati: hanya jalankan animasi death
+        if (state == State.Dead)
+        {
+            UpdateAnimation();
+            return;
+        }
 
         // Stun: berhenti total, serangan yang sedang berjalan dibatalkan
         if (health.IsStunned)
         {
-            state = State.Idle;
+            if (state != State.Stun)
+            {
+                state = State.Stun;
+                forceRestart = true;
+            }
             UpdateAnimation();
             return;
+        }
+        else if (state == State.Stun)
+        {
+            state = State.Idle;
         }
 
         if (target == null)
@@ -258,7 +326,8 @@ public class Zombie_Controller : MonoBehaviour
 
     private void UpdateAI()
     {
-        if (state == State.Attack) return;       // animasi serangan yang mengatur selesainya
+        // animasi serangan / hit yang mengatur selesainya
+        if (state == State.Attack || state == State.Hit) return;
 
         if (target == null) { SetState(State.Idle); return; }
         if (targetDamage != null && targetDamage.IsDead) { SetState(State.Idle); return; }
@@ -411,40 +480,71 @@ public class Zombie_Controller : MonoBehaviour
         flip = false;
         SpriteAnim a = null;
 
+        // Animasi satu kali (tanpa fallback ke idle, supaya tidak berputar selamanya)
         if (state == State.Attack)
         {
-            // serangan tidak punya fallback ke idle (supaya tidak berputar selamanya)
             a = Resolve(attack, dir, out flip);
             return Has(a) ? a : null;
         }
+        if (state == State.Hit)
+        {
+            a = Resolve(hit, dir, out flip);
+            return Has(a) ? a : null;
+        }
+        if (state == State.Dead)
+        {
+            a = Resolve(death, dir, out flip);
+            return Has(a) ? a : null;
+        }
 
+        // Stun kosong -> pakai idle
+        if (state == State.Stun) a = Resolve(stun, dir, out flip);
         if (state == State.Walk) a = Resolve(walk, dir, out flip);       // walk kosong -> pakai idle
         if (!Has(a)) a = Resolve(idle, dir, out flip);
 
         return Has(a) ? a : null;
     }
 
+    private float CurrentDelay()
+    {
+        switch (state)
+        {
+            case State.Attack: return attackFrameDelay;
+            case State.Hit:    return hitFrameDelay;
+            case State.Stun:   return stunFrameDelay;
+            case State.Dead:   return deathFrameDelay;
+            case State.Walk:   return walkFrameDelay;
+            default:           return idleFrameDelay;
+        }
+    }
+
     // ===== Animasi =====
 
     private void UpdateAnimation()
     {
+        // Death sudah selesai: sprite tertahan di frame terakhir
+        if (state == State.Dead && deathDone) return;
+
         SpriteAnim anim = GetAnim(out bool flip);
 
         if (anim == null)
         {
-            // belum ada animasi serangan: serangan tetap jalan lewat timer
+            // Tidak ada animasi untuk state ini
             if (state == State.Attack)
             {
+                // belum ada animasi serangan: serangan tetap jalan lewat timer
                 fallbackAttackTime += Time.deltaTime;
                 if (!hitDone && fallbackAttackTime >= 0.25f) { hitDone = true; DealDamage(); }
                 if (fallbackAttackTime >= 0.5f) EndAttack();
             }
+            else if (state == State.Dead) deathDone = true;      // tanpa animasi death: langsung selesai
+            else if (state == State.Hit) state = State.Idle;     // tanpa animasi hit: jangan tersangkut
             return;
         }
 
         if (anim != currentAnim || state != animState || forceRestart)
         {
-            // Ganti status (idle <-> walk <-> attack) atau animasi pertama kali: mulai dari frame 0.
+            // Ganti status (idle <-> walk <-> attack, dst.) atau animasi pertama kali: mulai dari frame 0.
             // Ganti arah saja: lanjutkan di frame ke-n yang sama (dan timer yang sama).
             bool stateChanged = currentAnim == null || state != animState || forceRestart;
 
@@ -468,32 +568,52 @@ public class Zombie_Controller : MonoBehaviour
 
         sr.flipX = flip;
 
-        float delay = state == State.Attack ? attackFrameDelay
-                    : state == State.Walk ? walkFrameDelay
-                    : idleFrameDelay;
+        float delay = CurrentDelay();
         timer += Time.deltaTime;
+
+        bool oneShot = state == State.Attack || state == State.Hit || state == State.Dead;
+        bool holdEnd = state == State.Stun && !stunLoop;
+        int last = currentAnim.frames.Length - 1;
 
         while (timer >= delay)
         {
             timer -= delay;
 
-            if (state == State.Attack)
+            if (oneShot)
             {
-                // serangan hanya diputar sekali
-                if (frameIndex >= currentAnim.frames.Length - 1)
+                // diputar sekali
+                if (frameIndex >= last)
                 {
-                    EndAttack();
+                    OnOneShotEnd();
                     return;
                 }
                 frameIndex++;
                 ShowFrame();
                 CheckHit();
             }
+            else if (holdEnd)
+            {
+                if (frameIndex < last)
+                {
+                    frameIndex++;
+                    ShowFrame();
+                }
+            }
             else
             {
                 frameIndex = (frameIndex + 1) % currentAnim.frames.Length;
                 ShowFrame();
             }
+        }
+    }
+
+    private void OnOneShotEnd()
+    {
+        switch (state)
+        {
+            case State.Attack: EndAttack(); break;
+            case State.Hit:    state = State.Idle; break;
+            case State.Dead:   deathDone = true; break;
         }
     }
 
@@ -534,6 +654,9 @@ public class Zombie_Controller : MonoBehaviour
         if (idleFrameDelay < 0.01f) idleFrameDelay = 0.01f;
         if (walkFrameDelay < 0.01f) walkFrameDelay = 0.01f;
         if (attackFrameDelay < 0.01f) attackFrameDelay = 0.01f;
+        if (hitFrameDelay < 0.01f) hitFrameDelay = 0.01f;
+        if (stunFrameDelay < 0.01f) stunFrameDelay = 0.01f;
+        if (deathFrameDelay < 0.01f) deathFrameDelay = 0.01f;
 
         foreach (SpriteAnim a in AllAnims()) a?.Load();
     }
@@ -544,6 +667,9 @@ public class Zombie_Controller : MonoBehaviour
         if (idle != null) list.AddRange(idle.All());
         if (walk != null) list.AddRange(walk.All());
         if (attack != null) list.AddRange(attack.All());
+        if (hit != null) list.AddRange(hit.All());
+        if (stun != null) list.AddRange(stun.All());
+        if (death != null) list.AddRange(death.All());
         return list.ToArray();
     }
 
@@ -557,7 +683,8 @@ public class Zombie_Controller : MonoBehaviour
 
     /// <summary>
     /// Pasangkan sheet ke slot berdasarkan nama file, contoh:
-    /// idle_front_px.png, walk_back_left_px.png, attack_right_px.png
+    /// idle_front_px.png, walk_back_left_px.png, attack_right_px.png,
+    /// hit_front_px.png, stun_left_px.png, death_back_right_px.png
     /// (huruf besar/kecil tidak masalah; awalan "zombie_" dan akhiran "_px" boleh ada).
     /// </summary>
     [ContextMenu("Auto Assign dari Daftar Sheet")]
@@ -572,6 +699,9 @@ public class Zombie_Controller : MonoBehaviour
         if (idle == null) idle = new DirectionSet();
         if (walk == null) walk = new DirectionSet();
         if (attack == null) attack = new DirectionSet();
+        if (hit == null) hit = new DirectionSet();
+        if (stun == null) stun = new DirectionSet();
+        if (death == null) death = new DirectionSet();
 
         int assigned = 0;
 
@@ -590,9 +720,13 @@ public class Zombie_Controller : MonoBehaviour
             else if (n.StartsWith("walk_"))   { set = walk;   rest = n.Substring(5); }
             else if (n.StartsWith("run_"))    { set = walk;   rest = n.Substring(4); }
             else if (n.StartsWith("attack_")) { set = attack; rest = n.Substring(7); }
+            else if (n.StartsWith("hit_"))    { set = hit;    rest = n.Substring(4); }
+            else if (n.StartsWith("stun_"))   { set = stun;   rest = n.Substring(5); }
+            else if (n.StartsWith("death_"))  { set = death;  rest = n.Substring(6); }
             else
             {
-                Debug.LogWarning($"[Zombie_Controller] '{tex.name}' dilewati: nama harus diawali 'idle_', 'walk_' atau 'attack_'.", this);
+                Debug.LogWarning($"[Zombie_Controller] '{tex.name}' dilewati: nama harus diawali " +
+                                 "'idle_', 'walk_', 'attack_', 'hit_', 'stun_' atau 'death_'.", this);
                 continue;
             }
 
