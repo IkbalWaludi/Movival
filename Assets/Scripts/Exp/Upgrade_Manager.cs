@@ -8,6 +8,8 @@ using UnityEngine;
 /// Alur: Player_Exp.LevelUp -> (jeda singkat) -> undi [Choice Count] upgrade unik berbobot dari [Pool]
 /// -> Exp_UI menampilkan kartu (game di-pause) -> pilihan diterapkan ke komponen player / monyet.
 /// Kalau beberapa level naik sekaligus, pilihan ditampilkan satu per satu.
+/// Upgrade yang sudah dipilih dicatat di Taken (urut sejak pertama kali diambil) dan ditampilkan
+/// di tab Upgrade pada Menu_UI.
 /// </summary>
 public class Upgrade_Manager : MonoBehaviour
 {
@@ -36,10 +38,17 @@ public class Upgrade_Manager : MonoBehaviour
     public bool IsChoosing { get; private set; }
     public int PendingPicks { get { return pending; } }
 
+    /// <summary>
+    /// Upgrade yang sudah dipilih, satu entri per jenis (urut sejak pertama kali diambil).
+    /// Jumlah pengambilan tiap jenis lewat GetStacks. Dibaca Menu_UI untuk tab Upgrade.
+    /// </summary>
+    public IReadOnlyList<Upgrade_Data> Taken { get { return taken; } }
+
     /// <summary>(upgrade yang dipilih, jumlah stack-nya sekarang).</summary>
     public event Action<Upgrade_Data, int> Applied;
 
     readonly Dictionary<Upgrade_Data, int> stacks = new Dictionary<Upgrade_Data, int>();
+    readonly List<Upgrade_Data> taken = new List<Upgrade_Data>();
     int pending;
     bool paused;
     float savedScale = 1f;
@@ -115,6 +124,7 @@ public class Upgrade_Manager : MonoBehaviour
         if (d != null)
         {
             Apply(d);
+            if (!taken.Contains(d)) taken.Add(d);   // catat untuk tab Upgrade (sekali per jenis)
             stacks[d] = GetStacks(d) + 1;
             Debug.Log("[Upgrade] " + d.upgradeName + " (" + d.StatsText + "), stack " + stacks[d]);
             if (Applied != null) Applied(d, stacks[d]);

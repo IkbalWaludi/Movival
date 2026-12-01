@@ -2,10 +2,11 @@
 // Menu_UI.cs  -  Versi Unity (uGUI + TextMeshPro) dari UI "Gen-Z Phone Glass"
 // Tampilan UI + hati (health) yang terhubung ke Player_Health
 // + bar hunger (Player_Hunger) + bar thirst (Player_Thirst)
-// + isi Backpack > Food dan Backpack > Drink dari Player_Inventory
-//   (tombol Consume untuk Player dan Feed Monkey untuk Monkey)
+// + tab Backpack bergaya tas: grid slot dari Player_Inventory (Food dan Drink jadi satu),
+//   pilih item untuk melihat detail + tombol Consume (Player) dan Feed Monkey (Monkey)
 // + quickbar Food (X) dan Drink (V) yang menampilkan icon + jumlah item
 // + efek pickup item dari crate (bounce, diam, meluncur ke icon Backpack)
+// + tab Upgrade: daftar upgrade yang dipilih tiap naik level (dari Upgrade_Manager)
 // + halaman Options (volume Master / Music / SFX) yang terhubung ke Audio_Manager.
 //
 // CARA PAKAI
@@ -15,8 +16,9 @@
 //    - Rounded Sprite : sprite kotak bersudut bulat (Sprite Editor > atur Border = 9-slice).
 // 4. Drag object Player (yang punya Player_Health, Player_Hunger, Player_Thirst, Player_Inventory)
 //    ke field masing-masing. Kalau dikosongkan, script mencari otomatis lewat FindFirstObjectByType.
+//    Upgrade Manager juga dicari otomatis kalau kosong.
 // 5. Pastikan ada Audio_Manager di scene (untuk halaman Options > volume).
-// 6. Tekan Play. Hotkey: B = Backpack, N = Shop, K = Skills, E = Menu (Input Manager lama).
+// 6. Tekan Play. Hotkey: B = Backpack, K = Upgrade, E = Menu (Input Manager lama).
 //    X (makan cepat) dan V (minum cepat) ditangani oleh Player_Inventory.
 //    Volume: tombol Menu > tile "Options".
 // ============================================================
@@ -26,6 +28,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.EventSystems;
+using UnityEngine.Serialization;
 using UnityEngine.UI;
 #if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
 using UnityEngine.InputSystem.UI;
@@ -39,6 +42,7 @@ public class ItemEntry
     public Sprite icon;
     public Color color = new Color(1f, 0.62f, 0.27f);
     public string stats = "Damage 5  |  Range 60";
+    [Tooltip("Tidak dipakai lagi sejak Shop dihapus (dibiarkan supaya data lama tidak rusak).")]
     public int price = 100;
 }
 
@@ -61,13 +65,17 @@ public class Menu_UI : MonoBehaviour
     [Tooltip("Kosong = dicari otomatis.")]
     public Player_Thirst thirst;
 
+    [Header("Upgrade")]
+    [Tooltip("Sumber daftar upgrade untuk tab Upgrade. Kosong = dicari otomatis.")]
+    public Upgrade_Manager upgradeManager;
+
     [Header("Icon HUD")]
     public Sprite iconBackpack;
-    public Sprite iconShop;
-    public Sprite iconSkills;
+    [Tooltip("Icon tombol Upgrade (dulu bernama Icon Skills; nilai lama ikut terbawa).")]
+    [FormerlySerializedAs("iconSkills")]
+    public Sprite iconUpgrade;
     public Sprite iconMenu;
     public Sprite iconAvatar;
-    public Sprite iconCoin;
     public Sprite iconHeartFull;
     public Sprite iconHeartEmpty;
     public Sprite iconCamLock;
@@ -103,26 +111,10 @@ public class Menu_UI : MonoBehaviour
     public bool closeMenuOnFeed = true;
 
     [Header("Data contoh (tampilan saja)")]
+    [Tooltip("Hanya dipakai angka 'Kamu' di Leaderboard contoh.")]
     public int coins = 1250;
     [Tooltip("Dipakai hanya kalau Player_Health tidak ditemukan. Kalau terhubung, nilai ini ditimpa otomatis.")]
     [Range(0, 5)] public int heartsFull = 5;
-    public List<ItemEntry> weapons = new List<ItemEntry> {
-        new ItemEntry { name = "Basic Sword", desc = "Pedang standar untuk pemula.", stats = "Damage 5  |  Range 60", price = 0 },
-        new ItemEntry { name = "Flame Blade", desc = "Pedang dengan efek bakar.", color = new Color(1f, .36f, .25f), stats = "Damage 9  |  Range 64", price = 450 },
-    };
-    public List<ItemEntry> accessories = new List<ItemEntry> {
-        new ItemEntry { name = "Lucky Ring", desc = "Menambah stat pasif.", color = new Color(.36f, .78f, 1f), stats = "Max HP +20", price = 300 },
-        new ItemEntry { name = "Speed Charm", desc = "Serangan lebih cepat.", color = new Color(.5f, .6f, 1f), stats = "Speed +10%", price = 600 },
-    };
-    public List<ItemEntry> foods = new List<ItemEntry> {
-        new ItemEntry { name = "Rice Ball", desc = "Makanan dasar untuk special.", color = new Color(.27f, .88f, .63f), stats = "Damage 3  |  Burn 2 x 3", price = 150 },
-        new ItemEntry { name = "Spicy Noodle", desc = "Pedas! Efek bakar kuat.", color = new Color(1f, .5f, .2f), stats = "Damage 6  |  Burn 4 x 3", price = 500 },
-    };
-    public List<ItemEntry> drinks = new List<ItemEntry> {
-        new ItemEntry { name = "Water Bottle", desc = "Air putih untuk melepas dahaga.", color = new Color(.25f, .65f, .95f), stats = "Thirst +30", price = 80 },
-        new ItemEntry { name = "Fruit Juice", desc = "Jus segar, sedikit memulihkan HP.", color = new Color(1f, .6f, .2f), stats = "Thirst +20  |  HP +5", price = 200 },
-    };
-
     // ---------- warna ----------
     static Color RGB(int r, int g, int b, float a = 1f) { return new Color(r / 255f, g / 255f, b / 255f, a); }
     static readonly Color cText = RGB(255, 250, 242), cMuted = RGB(185, 196, 217), cGold = RGB(255, 210, 63),
@@ -130,17 +122,19 @@ public class Menu_UI : MonoBehaviour
         cInk = RGB(30, 58, 95), cInkMuted = RGB(85, 120, 160), cGlass = RGB(28, 28, 50, 0.93f),
         cPurple = RGB(132, 102, 255);
     static readonly Color[] slotColors = { RGB(242, 121, 47), RGB(47, 143, 234), RGB(26, 185, 128), RGB(40, 160, 220) };
-    static readonly string[] slotNames = { "Weapon", "Accessory", "Food", "Drink" };
+    // palet tab Backpack (kulit / kanvas)
+    static readonly Color cPhone = RGB(228, 241, 255), cCanvas = RGB(222, 196, 154),
+        cLeather = RGB(92, 58, 34), cLeatherMuted = RGB(130, 96, 64), cPouch = RGB(150, 108, 70),
+        cPocketFull = RGB(176, 128, 84), cPocketEmpty = RGB(118, 82, 52, 0.75f), cParchment = RGB(252, 243, 224);
     static readonly Color cHungerBar = RGB(255, 159, 69), cThirstBar = RGB(70, 170, 255);
 
     // ---------- state tampilan ----------
     const int HeartCount = 5;
     const float QuickbarW = 328f;        // 5 slot (ACC, Weapon, Food, Drink, Combo) + pembatas
-    enum Tab { Backpack, Shop, Skills, Menu }
+    enum Tab { Backpack, Upgrade, Menu }
     Tab tab = Tab.Backpack;
-    int slot = 0;                        // 0 Weapon, 1 Accessory, 2 Food, 3 Drink
+    int selectedSlot = -1;               // slot Backpack yang dipilih (indeks Player_Inventory.slots)
     string menuPage = null;
-    int[] equipped = { 0, -1, -1, -1 };  // slot 0 Weapon, 1 Accessory, 2 Food, 3 Drink (Food/Drink dari inventory tidak memakai equip)
 
     /// <summary>True kalau modal HP sedang terbuka (dipakai Crate_Interaction dan Player_Inventory).</summary>
     public static bool IsOpen { get; private set; }
@@ -148,12 +142,11 @@ public class Menu_UI : MonoBehaviour
     /// <summary>Instance aktif (dipakai Crate_Loot untuk memicu efek pickup).</summary>
     public static Menu_UI Instance { get; private set; }
 
-    RectTransform canvasRt, modal, content, slotBar, scrollRt;
-    TextMeshProUGUI balanceText, coinText, timeText;
+    RectTransform canvasRt, modal, content, scrollRt;
+    Image phoneImg;
+    TextMeshProUGUI timeText;
     readonly List<Image> tabImgs = new List<Image>();
     readonly List<TextMeshProUGUI> tabTxts = new List<TextMeshProUGUI>();
-    readonly List<Image> slotImgs = new List<Image>();
-    readonly List<TextMeshProUGUI> slotTxts = new List<TextMeshProUGUI>();
     readonly List<RectTransform> bobbers = new List<RectTransform>();
     readonly List<Image> heartImgs = new List<Image>();
 
@@ -179,6 +172,9 @@ public class Menu_UI : MonoBehaviour
     TextMeshProUGUI hungerText, thirstText;
     UnityAction<int, int> hungerListener, thirstListener;
     System.Action inventoryListener;
+
+    // ---------- koneksi upgrade ----------
+    System.Action<Upgrade_Data, int> upgradeListener;
 
     // =====================================================
     // HELPER
@@ -283,7 +279,6 @@ public class Menu_UI : MonoBehaviour
         }
 
         BuildTopBar();
-        BuildCoinBadge();
         BuildBottomRight();
         BuildModal();
         modal.gameObject.SetActive(false);
@@ -291,6 +286,7 @@ public class Menu_UI : MonoBehaviour
         // Hati dan hunger bar sudah dibuat di BuildBottomRight, baru sekarang aman terhubung.
         ConnectHealth();
         ConnectSurvival();
+        ConnectUpgrades();
     }
 
     void OnDestroy()
@@ -299,6 +295,7 @@ public class Menu_UI : MonoBehaviour
         IsOpen = false;
         DisconnectHealth();
         DisconnectSurvival();
+        DisconnectUpgrades();
     }
 
     // =====================================================
@@ -438,6 +435,35 @@ public class Menu_UI : MonoBehaviour
         if (modal != null && modal.gameObject.activeSelf) Refresh();
     }
 
+    // =====================================================
+    // KONEKSI KE Upgrade_Manager
+    // =====================================================
+    void ConnectUpgrades()
+    {
+        if (upgradeManager == null) upgradeManager = FindFirstObjectByType<Upgrade_Manager>();
+
+        if (upgradeManager == null)
+        {
+            Debug.LogWarning("[Menu_UI] Upgrade_Manager tidak ditemukan. Tab Upgrade akan kosong.");
+            return;
+        }
+
+        upgradeListener = OnUpgradeApplied;
+        upgradeManager.Applied += upgradeListener;
+    }
+
+    void DisconnectUpgrades()
+    {
+        if (upgradeManager != null && upgradeListener != null) upgradeManager.Applied -= upgradeListener;
+        upgradeListener = null;
+    }
+
+    void OnUpgradeApplied(Upgrade_Data d, int stack)
+    {
+        // Segarkan tab Upgrade kalau sedang terbuka
+        if (modal != null && modal.gameObject.activeSelf && tab == Tab.Upgrade) Refresh();
+    }
+
     // Dua bar status di atas hati: Hunger (y=136) dan Thirst (y=164).
     void BuildStatBars()
     {
@@ -466,12 +492,11 @@ public class Menu_UI : MonoBehaviour
     void BuildTopBar()
     {
         var bar = P(canvasRt, "TopBar", cGlass, 4);
-        Place(bar.rectTransform, Vector2.one, Vector2.one, new Vector2(-16, -24), new Vector2(306, 64));
+        Place(bar.rectTransform, Vector2.one, Vector2.one, new Vector2(-16, -24), new Vector2(246, 64));
         HL(bar.gameObject, 4, 12, 10, 4, 4, TextAnchor.MiddleCenter);
 
         AddHud(bar.transform, iconBackpack, "B", Tab.Backpack);
-        AddHud(bar.transform, iconShop, "S", Tab.Shop);
-        AddHud(bar.transform, iconSkills, "K", Tab.Skills);
+        AddHud(bar.transform, iconUpgrade, "U", Tab.Upgrade);
         AddHud(bar.transform, iconMenu, "M", Tab.Menu);
 
         var av = P(bar.transform, "Avatar", cCoral, 4);
@@ -498,26 +523,6 @@ public class Menu_UI : MonoBehaviour
             T(fb.transform, letter, 22, Color.white);
         }
         B(holder, () => OpenModal(target));
-    }
-
-    // ---------- COIN ----------
-    void BuildCoinBadge()
-    {
-        var badge = R("CoinBadge", canvasRt);
-        Place(badge, Vector2.one, Vector2.one, new Vector2(-16, -96), new Vector2(170, 56));
-        var ic = R("CoinIcon", badge);
-        Place(ic, new Vector2(0, .5f), new Vector2(0, .5f), Vector2.zero, new Vector2(52, 52));
-        if (iconCoin != null)
-        {
-            var i = ic.gameObject.AddComponent<Image>(); i.sprite = iconCoin; i.preserveAspect = true;
-        }
-        else
-        {
-            var c = P(ic, "Fallback", cGold, 3); Stretch(c.rectTransform, 2, 2, 2, 2);
-            T(c.transform, "C", 24, RGB(120, 80, 0));
-        }
-        coinText = T(badge, coins.ToString(), 32, cGold, TextAlignmentOptions.Left);
-        Stretch(coinText.rectTransform, 60, 0, 0, 0);
     }
 
     // ---------- KANAN BAWAH ----------
@@ -666,15 +671,15 @@ public class Menu_UI : MonoBehaviour
         Place(win.rectTransform, new Vector2(.5f, .5f), new Vector2(.5f, .5f), Vector2.zero, new Vector2(420, 580));
         win.gameObject.AddComponent<Button>().transition = Selectable.Transition.None; // blok klik ke backdrop
 
-        // baris atas: tab + saldo + tutup
+        // baris atas: tab + tombol tutup
         var top = R("Top", win.transform);
         Place(top, new Vector2(0, 1), new Vector2(0, 1), new Vector2(10, -10), new Vector2(400, 47));
 
         var tabs = P(top, "Tabs", new Color(0, 0, 0, .35f));
-        Place(tabs.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), Vector2.zero, new Vector2(288, 47));
+        Place(tabs.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), Vector2.zero, new Vector2(222, 47));
         HL(tabs.gameObject, 4, 6, 6, 6, 6, TextAnchor.MiddleCenter);
-        string[] names = { "Backpack", "Shop", "Skills", "Menu" };
-        for (int i = 0; i < 4; i++)
+        string[] names = { "Backpack", "Upgrade", "Menu" };
+        for (int i = 0; i < names.Length; i++)
         {
             int idx = i;
             var t = P(tabs.transform, "Tab" + names[i], Color.clear);
@@ -685,16 +690,15 @@ public class Menu_UI : MonoBehaviour
         }
 
         var ctrl = P(top, "Ctrl", RGB(14, 16, 30, .9f), 3);
-        Place(ctrl.rectTransform, new Vector2(1, .5f), new Vector2(1, .5f), Vector2.zero, new Vector2(100, 40));
-        balanceText = T(ctrl.transform, "● " + coins, 13, cGold);
-        Stretch(balanceText.rectTransform, 0, 0, 38, 0);
+        Place(ctrl.rectTransform, new Vector2(1, .5f), new Vector2(1, .5f), Vector2.zero, new Vector2(40, 40));
         var x = P(ctrl.transform, "Close", Color.clear);
-        Place(x.rectTransform, new Vector2(1, .5f), new Vector2(1, .5f), new Vector2(-2, 0), new Vector2(36, 36));
+        Place(x.rectTransform, new Vector2(.5f, .5f), new Vector2(.5f, .5f), Vector2.zero, new Vector2(36, 36));
         T(x.transform, "X", 16, cMuted);
         B(x, CloseModal);
 
         // layar HP
-        var phone = P(win.transform, "Phone", RGB(228, 241, 255));
+        var phone = P(win.transform, "Phone", cPhone);
+        phoneImg = phone;
         Stretch(phone.rectTransform, 10, 10, 10, 57);
 
         var status = R("Status", phone.transform);
@@ -703,20 +707,6 @@ public class Menu_UI : MonoBehaviour
         Stretch(timeText.rectTransform, 20, 0, 0, 0);
         var batt = T(status, "82%", 12, cInk, TextAlignmentOptions.Right);
         Stretch(batt.rectTransform, 0, 0, 22, 0);
-
-        // tab slot
-        slotBar = R("SlotTabs", phone.transform);
-        Place(slotBar, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -30), new Vector2(400, 36));
-        HL(slotBar.gameObject, 8, 12, 12, 0, 0, TextAnchor.MiddleCenter);
-        for (int i = 0; i < slotNames.Length; i++)
-        {
-            int idx = i;
-            var s = P(slotBar, "SlotTab" + slotNames[i], Color.white, 2);
-            s.rectTransform.sizeDelta = new Vector2(86, 30);
-            slotImgs.Add(s);
-            slotTxts.Add(T(s.transform, slotNames[i], 12, cInkMuted));
-            B(s, () => { slot = idx; Refresh(); });
-        }
 
         // scroll
         var sv = R("Scroll", phone.transform);
@@ -775,27 +765,17 @@ public class Menu_UI : MonoBehaviour
             tabImgs[i].color = on ? cPurple : Color.clear;
             tabTxts[i].color = on ? Color.white : cMuted;
         }
-        // tab slot
-        bool listMode = tab == Tab.Backpack || tab == Tab.Shop;
-        slotBar.gameObject.SetActive(listMode);
-        scrollRt.offsetMax = new Vector2(0, -(30 + (listMode ? 38 : 0)));
-        for (int i = 0; i < slotNames.Length; i++)
-        {
-            bool on = slot == i;
-            slotImgs[i].color = on ? slotColors[i] : Color.white;
-            slotTxts[i].color = on ? Color.white : cInkMuted;
-        }
-        balanceText.text = "● " + coins;
-        coinText.text = coins.ToString();
+        // warna layar: Backpack = kanvas/kulit, tab lain = layar HP biasa
+        if (phoneImg != null) phoneImg.color = tab == Tab.Backpack ? cCanvas : cPhone;
+        scrollRt.offsetMax = new Vector2(0, -30);
 
         // kosongkan isi
         foreach (Transform c in content) { c.gameObject.SetActive(false); Destroy(c.gameObject); }
 
         switch (tab)
         {
-            case Tab.Backpack: FillItems(false); break;
-            case Tab.Shop: FillItems(true); break;
-            case Tab.Skills: FillSkills(); break;
+            case Tab.Backpack: FillBackpack(); break;
+            case Tab.Upgrade: FillUpgrades(); break;
             default: FillMenu(); break;
         }
         content.anchoredPosition = Vector2.zero;
@@ -817,76 +797,135 @@ public class Menu_UI : MonoBehaviour
         var t = T(r, text, size, c, a);
     }
 
-    List<ItemEntry> ListOf(int s) { return s == 0 ? weapons : s == 1 ? accessories : s == 2 ? foods : drinks; }
-
-    void FillItems(bool shop)
+    // Tab Backpack: tampilan tas. Header tali + kapasitas, grid slot (Food dan Drink dalam satu grid),
+    // lalu detail item terpilih dengan tombol Consume (Player) dan Feed Monkey (Monkey).
+    void FillBackpack()
     {
-        // Backpack > Food / Drink: tampilkan isi inventory asli dengan tombol Consume / Feed Monkey
-        if (!shop && (slot == 2 || slot == 3) && inventory != null)
+        if (inventory == null)
         {
-            FillConsumables(slot == 3 ? Item_Type.Drink : Item_Type.Food);
+            Label("Player_Inventory tidak ditemukan.", 12, cLeather, TextAlignmentOptions.Center, 40);
             return;
         }
 
-        Label("<color=#1e3a5f>" + slotNames[slot] + "</color>   " + (shop ? "Shop" : "Pakai: " + (equipped[slot] >= 0 && equipped[slot] < ListOf(slot).Count ? ListOf(slot)[equipped[slot]].name : "-")), 13, cInkMuted);
-        var items = ListOf(slot);
-        for (int i = 0; i < items.Count; i++)
-        {
-            int idx = i; var it = items[i];
-            if (shop)
-            {
-                Card(it.name, it.desc, it.icon, it.color, it.stats, "● " + it.price, cPurple, false, null);
-            }
-            else
-            {
-                bool eq = equipped[slot] == idx;
-                Card(it.name, it.desc, it.icon, it.color, it.stats,
-                     eq ? "Unequip" : "Equip", eq ? cPurple : RGB(26, 185, 128), eq,
-                     () => { equipped[slot] = eq ? -1 : idx; Refresh(); });
-            }
-        }
-        if (items.Count == 0) Label("Belum ada item di slot ini.", 12, cInkMuted, TextAlignmentOptions.Center, 40);
-    }
+        int total = inventory.slots.Count;
+        int used = 0;
+        for (int i = 0; i < total; i++) if (!inventory.slots[i].IsEmpty) used++;
 
-    // Backpack > Food / Drink: isi dari Player_Inventory, difilter menurut tipe item.
-    // Tiap kartu punya dua tombol: Consume (untuk Player) dan Feed Monkey (untuk Monkey).
-    void FillConsumables(Item_Type type)
-    {
-        bool drink = type == Item_Type.Drink;
-        Label("<color=#1e3a5f>" + (drink ? "Drink" : "Food") + "</color>   "
-              + (drink ? "Consume = minum  |  Hotkey V" : "Consume = makan  |  Hotkey X"), 13, cInkMuted);
-        bool any = false;
-        for (int i = 0; i < inventory.slots.Count; i++)
+        // pilihan otomatis: kalau slot terpilih kosong / tidak valid, pilih item pertama
+        if (selectedSlot < 0 || selectedSlot >= total || inventory.slots[selectedSlot].IsEmpty)
         {
-            var s = inventory.slots[i];
-            if (s.IsEmpty || s.item.type != type) continue;
-            any = true;
-            int idx = i;
+            selectedSlot = -1;
+            for (int i = 0; i < total; i++) if (!inventory.slots[i].IsEmpty) { selectedSlot = i; break; }
+        }
+
+        // header: tali tas + judul + kapasitas
+        var head = R("BackpackHeader", content);
+        head.gameObject.AddComponent<LayoutElement>().preferredHeight = 44;
+        var strap = P(head, "Strap", cLeather, 3);
+        Stretch(strap.rectTransform);
+        var bi = R("BagIcon", strap.transform);
+        Place(bi, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(8, 0), new Vector2(32, 32));
+        if (iconBackpack != null)
+        {
+            var im = bi.gameObject.AddComponent<Image>(); im.sprite = iconBackpack; im.preserveAspect = true; im.raycastTarget = false;
+        }
+        else
+        {
+            var fb = P(bi, "Fallback", cPouch, 2); Stretch(fb.rectTransform);
+            T(fb.transform, "B", 18, cParchment);
+        }
+        var title = T(strap.transform, "BACKPACK", 15, cParchment, TextAlignmentOptions.Left);
+        Stretch(title.rectTransform, 50, 0, 0, 0);
+        var cap = T(strap.transform, used + " / " + total, 13, cGold, TextAlignmentOptions.Right);
+        Stretch(cap.rectTransform, 0, 0, 14, 0);
+
+        // grid slot (kantong tas)
+        const int cols = 4;
+        const float cell = 80f, gap = 8f, pad = 8f;
+        int rows = Mathf.Max(1, Mathf.CeilToInt(total / (float)cols));
+        var pouch = P(content, "BackpackGrid", cPouch, 3);
+        pouch.gameObject.AddComponent<LayoutElement>().preferredHeight = rows * cell + (rows - 1) * gap + pad * 2;
+        var g = pouch.gameObject.AddComponent<GridLayoutGroup>();
+        g.cellSize = new Vector2(cell, cell); g.spacing = new Vector2(gap, gap);
+        g.padding = new RectOffset((int)pad, (int)pad, (int)pad, (int)pad);
+        g.constraint = GridLayoutGroup.Constraint.FixedColumnCount; g.constraintCount = cols;
+        g.childAlignment = TextAnchor.UpperCenter;
+        for (int i = 0; i < total; i++) BuildBagSlot(pouch.transform, i);
+
+        // detail item terpilih
+        if (selectedSlot >= 0)
+        {
+            var s = inventory.slots[selectedSlot];
+            int idx = selectedSlot;
             var it = s.item;
+            bool drink = it.type == Item_Type.Drink;
             bool usable = inventory.CanUse(it);
             bool canFeed = inventory.CanFeedMonkey(it);
             Color grey = RGB(150, 165, 185);
-            Card(it.itemName + "  <size=10>x" + s.count + "</size>", it.description, it.icon, it.color,
+            Card(it.itemName + "  <size=10>x" + s.count + (drink ? "  Drink" : "  Food") + "</size>", it.description, it.icon, it.color,
                  it.StatsText, usable ? "Consume" : "Full",
                  usable ? (drink ? RGB(40, 160, 220) : RGB(26, 185, 128)) : grey, false,
                  () => { inventory.ConsumeAt(idx); },
                  canFeed ? "Feed Monkey" : (inventory.MonkeyAlive ? "Full" : "No Monkey"),
                  canFeed ? RGB(255, 159, 69) : grey,
-                 () => { if (inventory.FeedMonkeyAt(idx) && closeMenuOnFeed) CloseModal(); });
+                 () => { if (inventory.FeedMonkeyAt(idx) && closeMenuOnFeed) CloseModal(); },
+                 cParchment);
         }
-        if (!any) Label(drink ? "Belum ada minuman. Buka crate untuk mencarinya." : "Belum ada makanan. Buka crate untuk mencarinya.",
-                        12, cInkMuted, TextAlignmentOptions.Center, 40);
+        else
+        {
+            Label(used == 0 ? "Tas kosong. Buka crate untuk mencari makanan dan minuman." : "Pilih item untuk melihat detail.",
+                  12, cLeather, TextAlignmentOptions.Center, 40);
+        }
+
+        Label("Hotkey:  X = makan   |   V = minum", 11, cLeatherMuted, TextAlignmentOptions.Center, 20);
     }
 
-    // Kartu item. Tombol kedua (btn2) opsional: kalau diisi, dua tombol ditumpuk di kanan kartu.
-    void Card(string name, string desc, Sprite icon, Color col, string stats, string btn, Color btnCol, bool eq, UnityAction click,
-              string btn2 = null, Color btn2Col = default(Color), UnityAction click2 = null)
+    // Satu kantong di grid Backpack. Titik kecil di pojok kiri atas menandai tipe (hijau = Food, biru = Drink).
+    void BuildBagSlot(Transform parent, int index)
     {
-        bool two = btn2 != null;
-        float textW = two ? 180f : 190f;
+        var s = inventory.slots[index];
+        bool filled = !s.IsEmpty;
+        bool selected = filled && index == selectedSlot;
+
+        var cellImg = P(parent, "BagSlot" + index, filled ? cPocketFull : cPocketEmpty, 2);
+        if (selected)
+        {
+            var o = cellImg.gameObject.AddComponent<Outline>();
+            o.effectColor = cGold; o.effectDistance = new Vector2(3, -3);
+        }
+        if (!filled) return;
+
+        var it = s.item;
+        if (it.icon != null) Ico(cellImg.transform, it.icon, "", 12);
+        else
+        {
+            var tint = P(cellImg.transform, "Tint", it.color, 2);
+            Stretch(tint.rectTransform, 16, 16, 16, 16);
+            T(tint.transform, string.IsNullOrEmpty(it.itemName) ? "?" : it.itemName.Substring(0, 1).ToUpper(), 18, Color.white);
+        }
+
+        var dot = P(cellImg.transform, "TypeDot", it.type == Item_Type.Drink ? RGB(70, 170, 255) : RGB(70, 224, 160), 0);
+        Place(dot.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(7, -7), new Vector2(10, 10));
+        dot.raycastTarget = false;
+
+        var cnt = T(cellImg.transform, "x" + s.count, 12, Color.white, TextAlignmentOptions.BottomRight);
+        Stretch(cnt.rectTransform, 0, 4, 7, 0);
+
+        int idx = index;
+        B(cellImg, () => { selectedSlot = idx; Refresh(); });
+    }
+
+    // Kartu item. Tombol pertama opsional (btn kosong/null = kartu tanpa tombol, teks melebar).
+    // Tombol kedua (btn2) opsional: kalau diisi, dua tombol ditumpuk di kanan kartu.
+    void Card(string name, string desc, Sprite icon, Color col, string stats, string btn, Color btnCol, bool eq, UnityAction click,
+              string btn2 = null, Color btn2Col = default(Color), UnityAction click2 = null, Color cardBg = default(Color))
+    {
+        bool hasBtn = !string.IsNullOrEmpty(btn);
+        bool two = hasBtn && btn2 != null;
+        float textW = !hasBtn ? 290f : (two ? 180f : 190f);
         float btnW = two ? 104f : 86f;
 
-        var card = Row(92, eq ? RGB(214, 246, 228) : RGB(240, 247, 255));
+        var card = Row(92, eq ? RGB(214, 246, 228) : (cardBg.a > 0f ? cardBg : RGB(240, 247, 255)));
 
         var box = P(card.transform, "Ico", col, 3);
         Place(box.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(12, 0), new Vector2(48, 48));
@@ -900,13 +939,16 @@ public class Menu_UI : MonoBehaviour
         var st = T(card.transform, stats, 10, RGB(74, 102, 133), TextAlignmentOptions.Left);
         Place(st.rectTransform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(70, 8), new Vector2(textW, 16));
 
-        var b = P(card.transform, "Btn", btnCol, 3);
-        if (two)
-            Place(b.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-10, -8), new Vector2(btnW, 34));
-        else
-            Place(b.rectTransform, new Vector2(1, .5f), new Vector2(1, .5f), new Vector2(-10, 0), new Vector2(btnW, 34));
-        T(b.transform, btn, 12, Color.white);
-        B(b, click);
+        if (hasBtn)
+        {
+            var b = P(card.transform, "Btn", btnCol, 3);
+            if (two)
+                Place(b.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-10, -8), new Vector2(btnW, 34));
+            else
+                Place(b.rectTransform, new Vector2(1, .5f), new Vector2(1, .5f), new Vector2(-10, 0), new Vector2(btnW, 34));
+            T(b.transform, btn, 12, Color.white);
+            B(b, click);
+        }
 
         if (two)
         {
@@ -917,14 +959,31 @@ public class Menu_UI : MonoBehaviour
         }
     }
 
-    void FillSkills()
+    // Tab Upgrade: upgrade yang sudah dipilih tiap naik level (dari Upgrade_Manager.Taken).
+    // Satu kartu per jenis upgrade, jumlah pengambilan ditampilkan sebagai "xN".
+    void FillUpgrades()
     {
-        string[] n = { "Power", "Dash", "Recover" };
-        string[] d = { "Tambah damage serangan.", "Tambah jangkauan dash.", "Pulihkan HP perlahan." };
-        Color[] c = { RGB(224, 62, 99), RGB(47, 143, 234), RGB(26, 185, 128) };
-        int[] lv = { 2, 1, 0 };
-        for (int i = 0; i < 3; i++)
-            Card(n[i], d[i], null, c[i], "Lv " + lv[i] + "/5", "Upgrade · " + (100 * (lv[i] + 1)), RGB(26, 185, 128), false, null);
+        if (upgradeManager == null)
+        {
+            Label("Upgrade_Manager tidak ada di scene.", 12, cInkMuted, TextAlignmentOptions.Center, 40);
+            return;
+        }
+
+        var taken = upgradeManager.Taken;
+        Label("<color=#1e3a5f>Upgrade</color>   Dipilih tiap naik level (" + taken.Count + " jenis)", 13, cInkMuted);
+
+        for (int i = 0; i < taken.Count; i++)
+        {
+            var d = taken[i];
+            if (d == null) continue;
+            int n = upgradeManager.GetStacks(d);
+            string max = d.maxStacks > 0 ? "/" + d.maxStacks : "";
+            Card(d.upgradeName + "  <size=10>x" + n + max + "</size>", d.description, d.icon, d.color,
+                 d.StatsText, null, default(Color), false, null);
+        }
+
+        if (taken.Count == 0)
+            Label("Belum ada upgrade. Naik level untuk memilih upgrade.", 12, cInkMuted, TextAlignmentOptions.Center, 40);
     }
 
     // =====================================================
@@ -1183,8 +1242,7 @@ public class Menu_UI : MonoBehaviour
 
 #if ENABLE_LEGACY_INPUT_MANAGER
         if (Input.GetKeyDown(KeyCode.B)) OpenModal(Tab.Backpack);
-        if (Input.GetKeyDown(KeyCode.N)) OpenModal(Tab.Shop);
-        if (Input.GetKeyDown(KeyCode.K)) OpenModal(Tab.Skills);
+        if (Input.GetKeyDown(KeyCode.K)) OpenModal(Tab.Upgrade);
         // E dipakai juga untuk membuka crate: jangan buka menu kalau ada crate yang bisa dibuka
         if (Input.GetKeyDown(KeyCode.E) && !Crate_Interaction.BlocksKey(KeyCode.E)) OpenModal(Tab.Menu);
 #endif
