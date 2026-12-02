@@ -7,7 +7,7 @@ using UnityEngine;
 /// Efeknya dipakai apa adanya, jadi satu item boleh memulihkan hunger, thirst, dan HP sekaligus
 /// (mis. semangka: hunger 10 + thirst 15).
 /// </summary>
-public enum Item_Type { Food, Drink }
+public enum Item_Type { Food, Drink, PowerFruit }
 
 [CreateAssetMenu(menuName = "Movival/Item Data", fileName = "Item_New")]
 public class Item_Data : ScriptableObject
@@ -29,6 +29,12 @@ public class Item_Data : ScriptableObject
     [Tooltip("Health yang dipulihkan saat dipakai (0 = tidak ada).")]
     [Min(0)] public int healAmount = 0;
 
+    [Header("Power Fruit (khusus tipe PowerFruit)")]
+    [Tooltip("Kekuatan yang didapat player (Consume) atau monyet (Feed Monkey) saat buah ini dipakai. Hunger / Thirst / Heal di atas sebaiknya 0.")]
+    public Power_Fruit_Type powerFruit = Power_Fruit_Type.None;
+    [Tooltip("Lama kekuatan aktif (detik). 0 = sampai diganti Power Fruit lain.")]
+    [Min(0f)] public float powerDuration = 0f;
+
     [Header("Suara (opsional)")]
     public AudioClip useSfx;
     [Range(0f, 1f)] public float sfxVolume = 1f;
@@ -38,6 +44,7 @@ public class Item_Data : ScriptableObject
     {
         get
         {
+            if (type == Item_Type.PowerFruit) return Power_Fruit_Info.ShortText(powerFruit, powerDuration);
             string s = "";
             if (hungerRestore > 0) s += "Hunger +" + hungerRestore;
             if (thirstRestore > 0) s += (s.Length > 0 ? "  |  " : "") + "Thirst +" + thirstRestore;

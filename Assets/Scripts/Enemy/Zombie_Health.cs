@@ -140,6 +140,21 @@ public class Zombie_Health : MonoBehaviour, IDamageable
         if (CurrentHealth <= 0) Die();
     }
 
+    /// <summary>
+    /// Damage dari status (terbakar, dll): mengurangi HP dan memicu mati seperti biasa, tetapi TANPA knockback,
+    /// kilatan merah, dan animasi Hit, supaya zombie tidak tersendat tiap tick.
+    /// </summary>
+    public void TakeStatusDamage(int amount)
+    {
+        if (IsDead || amount <= 0) return;
+
+        CurrentHealth = Mathf.Max(0, CurrentHealth - amount);
+        UpdateBar();
+        if (HealthChanged != null) HealthChanged(CurrentHealth, maxHealth);
+
+        if (CurrentHealth <= 0) Die();
+    }
+
     /// <summary>Bikin zombie stun selama [duration] detik. Stun yang lebih lama menggantikan yang lebih pendek.</summary>
     public void Stun(float duration)
     {

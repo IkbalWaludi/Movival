@@ -674,7 +674,7 @@ public class Menu_UI : MonoBehaviour
         var it = s.item;
         Ico(cell.transform, it.icon, string.IsNullOrEmpty(it.itemName) ? "?" : it.itemName.Substring(0, 1).ToUpper(), 28f, 24f, cText);
 
-        var dot = Box(cell.transform, "Dot", it.type == Item_Type.Drink ? cBlue : cGreen, Color.clear, 3);
+        var dot = Box(cell.transform, "Dot", it.type == Item_Type.Drink ? cBlue : (it.type == Item_Type.PowerFruit ? cGold : cGreen), Color.clear, 3);
         Place(dot.rectTransform, TL, TL, new Vector2(5f, -5f), new Vector2(7f, 7f));
         var cnt = T(cell.transform, "×" + s.count, 11f, cTextDim, TextAlignmentOptions.BottomRight);
         Stretch(cnt.rectTransform, 0, 3, 5, 0);
@@ -702,8 +702,8 @@ public class Menu_UI : MonoBehaviour
         var ds = T(card.transform, it.description, 12f, cTextDim, TextAlignmentOptions.TopLeft, false, 1.5f, 20f);
         Place(ds.rectTransform, TL, TL, new Vector2(74f, -34f), new Vector2(textW, 52f));
 
-        DetailButton(card.transform, usable ? "Consume" : "Full", cGreen, !usable, 18.5f, () => inventory.ConsumeAt(idx));
-        DetailButton(card.transform, canFeed ? "Feed Monkey" : (inventory.MonkeyAlive ? "Full" : "—"), cOrange, !canFeed, -18.5f,
+        DetailButton(card.transform, usable ? "Consume" : (it.type == Item_Type.PowerFruit ? "Active" : "Full"), cGreen, !usable, 18.5f, () => inventory.ConsumeAt(idx));
+        DetailButton(card.transform, canFeed ? "Feed Monkey" : (inventory.MonkeyAlive ? (it.type == Item_Type.PowerFruit ? "Active" : "Full") : "—"), cOrange, !canFeed, -18.5f,
             () => { if (inventory.FeedMonkeyAt(idx) && closeMenuOnFeed) CloseModal(); });
     }
 

@@ -8,9 +8,14 @@ using UnityEngine;
 /// Crate yang dihancurkan (Destroy) otomatis dihitung hilang, lalu spawner mengisi lagi pelan-pelan
 /// sampai jumlah maksimal. Sistem loot belum ada di script ini.
 ///
+/// Golden Crate:
+/// - Saat spawn awal, tepat 1 crate dijamin menjadi Golden Crate (Guarantee One Golden).
+/// - Crate lainnya punya peluang Golden Chance (default 5%) menjadi Golden Crate.
+/// - Peluang yang sama berlaku untuk crate hasil respawn.
+///
 /// Cara pakai:
 /// 1. Tempelkan di GameObject kosong di scene.
-/// 2. Drag prefab crate ke "Crate Prefab".
+/// 2. Drag prefab crate ke "Crate Prefab" dan prefab golden ke "Golden Crate Prefab".
 /// 3. Atur jumlah awal, jumlah maksimal, dan jarak. Isi "Player" kalau mau (kalau kosong dicari otomatis).
 ///
 /// Titik spawn selalu lolos Map_Bounds.Instance.Contains(p), jauh dari tepi (Edge Margin),
@@ -19,8 +24,16 @@ using UnityEngine;
 public class Crate_Spawner : MonoBehaviour
 {
     [Header("Prefab")]
-    [Tooltip("Prefab crate yang di-spawn (isi dengan Crate_Visual, Y_Sort, collider, dll).")]
+    [Tooltip("Prefab crate biasa yang di-spawn (isi dengan Crate_Visual, Y_Sort, collider, dll).")]
     public GameObject cratePrefab;
+    [Tooltip("Prefab golden crate. Menggantikan crate biasa sesuai aturan di bawah.")]
+    public GameObject goldenCratePrefab;
+
+    [Header("Golden Crate")]
+    [Tooltip("Saat spawn awal, 1 crate dijamin berubah menjadi golden crate.")]
+    public bool guaranteeOneGolden = true;
+    [Tooltip("Peluang tiap crate lain menjadi golden crate (0.05 = 5%).")]
+    [Range(0f, 1f)] public float goldenChance = 0.05f;
 
     [Header("Jumlah")]
     [Tooltip("Jumlah crate saat game mulai.")]
@@ -74,6 +87,7 @@ public class Crate_Spawner : MonoBehaviour
     private Camera cam;
     private System.Random rng;
     private int spawnCounter;
+    private bool pendingGuaranteedGolden;
 
     private void Awake()
     {
@@ -113,12 +127,25 @@ public class Crate_Spawner : MonoBehaviour
 
         int target = Mathf.Min(initialCount, maxAlive);
         int made = 0;
+        int goldens = 0;
+
+        // Pilih urutan spawn mana yang dijamin golden.
+        pendingGuaranteedGolden = guaranteeOneGolden && goldenCratePrefab != null && target > 0;
+        int guaranteedIndex = target > 0 ? rng.Next(target) : -1;
+
         for (int i = 0; i < target; i++)
         {
-            if (SpawnOne(false)) made++;
+            // i >= guaranteedIndex: kalau spawn di index terpilih gagal (tidak ada tempat),
+            // jaminan golden diteruskan ke crate berikutnya yang berhasil dibuat.
+            bool forceGolden = pendingGuaranteedGolden && i >= guaranteedIndex;
+            if (SpawnOne(false, forceGolden, out bool wasGolden))
+            {
+                made++;
+                if (wasGolden) goldens++;
+            }
         }
 
-        Debug.Log($"[Crate_Spawner] {made}/{target} crate awal dibuat.", this);
+        Debug.Log($"[Crate_Spawner] {made}/{target} crate awal dibuat ({goldens} golden).", this);
     }
 
     /// <summary>Spawn satu crate di titik acak yang valid. Mengembalikan false kalau tidak ada tempat.</summary>
@@ -130,6 +157,12 @@ public class Crate_Spawner : MonoBehaviour
 
     public bool SpawnOne(bool offscreenOnly)
     {
+        return SpawnOne(offscreenOnly, false, out _);
+    }
+
+    private bool SpawnOne(bool offscreenOnly, bool forceGolden, out bool wasGolden)
+    {
+        wasGolden = false;
         if (!CanSpawn()) return false;
 
         Prune();
@@ -137,10 +170,13 @@ public class Crate_Spawner : MonoBehaviour
 
         if (!TryFindPoint(offscreenOnly, out Vector2 p)) return false;
 
+        GameObject prefab = PickPrefab(forceGolden, out wasGolden);
+        if (forceGolden && wasGolden) pendingGuaranteedGolden = false;
+
         EnsureContainer();
-        GameObject go = Instantiate(cratePrefab, new Vector3(p.x, p.y, 0f), Quaternion.identity, container);
+        GameObject go = Instantiate(prefab, new Vector3(p.x, p.y, 0f), Quaternion.identity, container);
         spawnCounter++;
-        go.name = $"{cratePrefab.name}_{spawnCounter}";
+        go.name = $"{prefab.name}_{spawnCounter}";
 
         crates.Add(go);
         CrateSpawned?.Invoke(go);
@@ -156,6 +192,23 @@ public class Crate_Spawner : MonoBehaviour
             if (c != null) Destroy(c);
         }
         crates.Clear();
+    }
+
+    // ===================== GOLDEN =====================
+
+    /// <summary>Pilih prefab: golden kalau dipaksa, atau lolos peluang Golden Chance.</summary>
+    private GameObject PickPrefab(bool forceGolden, out bool golden)
+    {
+        golden = false;
+        if (goldenCratePrefab == null) return cratePrefab;
+
+        if (forceGolden || rng.NextDouble() < goldenChance)
+        {
+            golden = true;
+            return goldenCratePrefab;
+        }
+
+        return cratePrefab;
     }
 
     // ===================== PENEMPATAN =====================

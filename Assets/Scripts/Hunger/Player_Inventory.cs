@@ -164,11 +164,21 @@ public class Player_Inventory : MonoBehaviour
     // =====================================================
     // PAKAI (makan / minum)
     // =====================================================
+    /// <summary>Power Fruit yang sama sudah aktif (tanpa batas waktu) di pemilik komponen ini? Dipakai player dan monyet.</summary>
+    static bool HasPower(Component who, Item_Data item)
+    {
+        if (who == null || item == null) return false;
+        var pf = who.GetComponent<Power_Fruit_Controller>();
+        return pf != null && pf.Active == item.powerFruit && item.powerDuration <= 0f;
+    }
+
     /// <summary>Apakah item ini akan berguna kalau dipakai sekarang? (salah satu efeknya masih ada manfaatnya)</summary>
     public bool CanUse(Item_Data item)
     {
         if (item == null) return false;
         if (health != null && health.IsDead) return false;
+
+        if (item.type == Item_Type.PowerFruit) return item.powerFruit != Power_Fruit_Type.None && !HasPower(this, item);   // sudah aktif (tanpa batas waktu) = tidak perlu dimakan lagi
 
         bool hungerUseful = hunger != null && item.hungerRestore > 0 && !hunger.IsFull;
         bool thirstUseful = thirst != null && item.thirstRestore > 0 && !thirst.IsFull;
@@ -184,6 +194,12 @@ public class Player_Inventory : MonoBehaviour
         if (s.IsEmpty || !CanUse(s.item)) return false;
 
         Item_Data item = s.item;
+        if (item.type == Item_Type.PowerFruit)
+        {
+            var pf = GetComponent<Power_Fruit_Controller>();
+            if (pf == null) pf = gameObject.AddComponent<Power_Fruit_Controller>();
+            pf.Equip(item);
+        }
         if (hunger != null && item.hungerRestore > 0) hunger.Restore(item.hungerRestore);
         if (thirst != null && item.thirstRestore > 0) thirst.Restore(item.thirstRestore);
         if (health != null && item.healAmount > 0) health.Heal(item.healAmount);
@@ -224,6 +240,7 @@ public class Player_Inventory : MonoBehaviour
     {
         if (item == null) return false;
         if (health != null && health.IsDead) return false;
+        if (item.type == Item_Type.PowerFruit) return item.powerFruit != Power_Fruit_Type.None && MonkeyAlive && !HasPower(monkeyHealth, item);
         if (!MonkeyAlive) return false;
 
         bool hungerUseful = monkeyHunger != null && item.hungerRestore > 0 && !monkeyHunger.IsFull;
@@ -266,6 +283,13 @@ public class Player_Inventory : MonoBehaviour
     {
         if (mh != null && !mh.IsDead)
         {
+            if (item.type == Item_Type.PowerFruit)
+            {
+                // Monyet mendapat power-nya (dipakai saat monyet menyerang, lihat Power_Fruit_Controller)
+                var mpf = mh.GetComponent<Power_Fruit_Controller>();
+                if (mpf == null) mpf = mh.gameObject.AddComponent<Power_Fruit_Controller>();
+                mpf.Equip(item);
+            }
             if (mhu != null && item.hungerRestore > 0) mhu.Restore(item.hungerRestore);
             if (mt != null && item.thirstRestore > 0) mt.Restore(item.thirstRestore);
             if (item.healAmount > 0) mh.Heal(item.healAmount);
@@ -296,7 +320,7 @@ public class Player_Inventory : MonoBehaviour
         if (item == null) return;
 
         AudioClip clip;
-        if (item.type == Item_Type.Food)
+        if (item.type != Item_Type.Drink)
             clip = forMonkey ? monkeyEatSfx : playerEatSfx;
         else
             clip = forMonkey ? monkeyDrinkSfx : playerDrinkSfx;

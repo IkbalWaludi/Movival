@@ -1477,6 +1477,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   cratePrefab: {fileID: 5976416963998909186, guid: 4ad71ba92bd3cc04c9c1b4b5bcc98ba6, type: 3}
+  goldenCratePrefab: {fileID: 5976416963998909186, guid: e47a3b6eb97f29b4794320e5c6e2b362, type: 3}
+  guaranteeOneGolden: 1
+  goldenChance: 0.05
   initialCount: 12
   maxAlive: 15
   spawnOnStart: 1
