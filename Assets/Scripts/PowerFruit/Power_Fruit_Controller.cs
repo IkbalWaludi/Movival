@@ -9,9 +9,10 @@ using UnityEngine;
 ///  - Player : tiap basic attack kena (event Player_Combat.Hit).
 ///  - Monkey : tiap serangan kepala kena (event Monkey_Combat.Stunned).
 /// Efek per buah:
-///  - Electric Banana : peluang zap, lalu petir loncat (chain) ke musuh di sekitar.
-///  - Fire Apple      : musuh terbakar + meninggalkan api di tanah (Fire_Patch) yang membakar musuh yang lewat.
-///  - Shadow Berry    : bayangan (Shadow_Afterimage) muncul dari belakang dan memukul area.
+///  - Electric Banana : peluang zap, lalu petir loncat (chain) ke musuh di sekitar. SFX + prefab impact tiap sambaran.
+///  - Fire Apple      : prefab impact + SFX saat basic attack kena, musuh terbakar, meninggalkan api di tanah (Fire_Patch).
+///  - Shadow Berry    : bayangan (Shadow_Afterimage) muncul dari belakang dan memukul area. SFX saat muncul,
+///                      SFX + prefab impact saat memukul.
 /// Power Fruit didapat dari crate (Item_Data tipe PowerFruit). Player memakainya lewat Backpack > Consume
 /// (Player_Inventory.ConsumeAt), monyet lewat Backpack > Feed Monkey (Player_Inventory.FeedMonkeyAt).
 /// Memakai buah lain menggantikan yang sedang aktif. Angka Player dan Monkey diatur terpisah di Inspector
@@ -20,6 +21,55 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public class Power_Fruit_Controller : MonoBehaviour
 {
+    /// <summary>Satu slot SFX: boleh banyak klip (dipilih acak, tidak sama dua kali berturut-turut).</summary>
+    [Serializable]
+    public class FruitSfx
+    {
+        [Tooltip("Klip SFX. Kalau diisi lebih dari satu, dipilih acak. Kosong = tidak ada suara.")]
+        public AudioClip[] clips;
+        [Range(0f, 1f)] public float volume = 1f;
+        [Tooltip("Variasi pitch acak (+/-) supaya suara tidak monoton.")]
+        [Range(0f, 0.5f)] public float pitchRandom = 0.06f;
+
+        int last = -1;
+
+        public void Play(Vector2 pos)
+        {
+            if (clips == null || clips.Length == 0) return;
+
+            int i = 0;
+            if (clips.Length > 1)
+            {
+                i = UnityEngine.Random.Range(0, clips.Length);
+                if (i == last) i = (i + 1) % clips.Length;
+                last = i;
+            }
+
+            AudioClip clip = clips[i];
+            if (clip == null) return;
+
+            float pitch = 1f + UnityEngine.Random.Range(-pitchRandom, pitchRandom);
+            if (Audio_Manager.Instance != null)
+                Audio_Manager.Instance.PlaySFX(clip, volume, pitch);
+            else
+                AudioSource.PlayClipAtPoint(clip, new Vector3(pos.x, pos.y, -10f), volume);
+        }
+    }
+
+    /// <summary>Prefab impact yang muncul di badan musuh saat efek kena. Kosong = tidak ada.</summary>
+    [Serializable]
+    public class ImpactFx
+    {
+        [Tooltip("Prefab impact (SpriteRenderer / Animator / Particle System). Kosong = tidak ada impact.")]
+        public GameObject prefab;
+        [Tooltip("Pengali ukuran prefab.")]
+        [Min(0.1f)] public float scale = 1f;
+        [Tooltip("Impact dihapus setelah sekian detik. Samakan dengan durasi animasi / particle prefab.")]
+        [Min(0.1f)] public float lifetime = 1f;
+        [Tooltip("Geser posisi dari titik tengah badan musuh (unit).")]
+        public Vector2 offset = Vector2.zero;
+    }
+
     [Serializable]
     public class ElectricSettings
     {
@@ -36,6 +86,16 @@ public class Power_Fruit_Controller : MonoBehaviour
         [Tooltip("Kalau aktif, musuh yang dipukul juga ikut tersambar sebelum petir loncat.")]
         public bool zapHitTarget = true;
         public Color glowColor = new Color(1f, 0.9f, 0.25f, 1f);
+
+        [Header("Impact (opsional)")]
+        [Tooltip("Impact yang muncul di tiap musuh yang tersambar petir.")]
+        public ImpactFx impact = new ImpactFx();
+
+        [Header("SFX")]
+        [Tooltip("Suara petir, diputar bersamaan dengan VFX petir muncul.")]
+        public FruitSfx sfx = new FruitSfx();
+        [Tooltip("Aktif = SFX diputar tiap sambaran (tiap loncatan). Mati = hanya sambaran pertama.")]
+        public bool sfxOnEachChain = true;
     }
 
     [Serializable]
@@ -56,6 +116,26 @@ public class Power_Fruit_Controller : MonoBehaviour
         [Tooltip("Jeda api memeriksa dan membakar musuh di dalamnya (detik).")]
         [Min(0.05f)] public float patchTick = 0.25f;
         public Color fireColor = new Color(1f, 0.5f, 0.1f, 1f);
+
+        [Header("Visual Api Tanah (opsional)")]
+        [Tooltip("Prefab api di tanah. Kosong = pakai visual generate.")]
+        public GameObject patchPrefab;
+        [Tooltip("Radius visual prefab pada skala 1 (unit dunia). Dipakai untuk menyesuaikan ukuran dengan Patch Radius.")]
+        [Min(0.05f)] public float patchPrefabRadius = 1f;
+
+        [Header("Impact Saat Basic Attack (opsional)")]
+        [Tooltip("Prefab impact yang muncul di musuh tiap basic attack kena. Kosong = tidak ada.")]
+        public GameObject impactPrefab;
+        [Tooltip("Pengali ukuran prefab impact.")]
+        [Min(0.1f)] public float impactScale = 1f;
+        [Tooltip("Impact dihapus setelah sekian detik. Samakan dengan durasi animasi / particle prefab.")]
+        [Min(0.1f)] public float impactLifetime = 1f;
+        [Tooltip("Geser posisi impact dari titik tengah badan musuh (unit).")]
+        public Vector2 impactOffset = Vector2.zero;
+
+        [Header("SFX")]
+        [Tooltip("Suara api, diputar bersamaan dengan impact saat basic attack kena.")]
+        public FruitSfx sfx = new FruitSfx();
     }
 
     [Serializable]
@@ -78,6 +158,18 @@ public class Power_Fruit_Controller : MonoBehaviour
         [Tooltip("Lama bayangan memudar setelah memukul (detik).")]
         [Min(0.02f)] public float fadeTime = 0.25f;
         public Color shadowColor = new Color(0.35f, 0.12f, 0.6f, 0.75f);
+
+        [Header("Impact (opsional)")]
+        [Tooltip("Impact yang muncul di musuh saat bayangan memukul (waktunya sama dengan Strike SFX).")]
+        public ImpactFx impact = new ImpactFx();
+
+        [Header("SFX")]
+        [Tooltip("Suara saat bayangan muncul.")]
+        public FruitSfx appearSfx = new FruitSfx();
+        [Tooltip("Suara saat bayangan memukul. Diputar setelah Appear Time + Windup + Lunge Time.")]
+        public FruitSfx strikeSfx = new FruitSfx();
+        [Tooltip("Penyesuaian waktu SFX dan impact pukulan (detik). Positif = lebih lambat, negatif = lebih cepat.")]
+        public float strikeSfxOffset = 0f;
     }
 
     [Header("Electric Banana")]
@@ -209,6 +301,40 @@ public class Power_Fruit_Controller : MonoBehaviour
     }
 
     // =====================================================
+    // IMPACT PREFAB (dipakai Electric, Fire, Shadow)
+    // =====================================================
+    void SpawnImpact(ImpactFx fx, Vector2 center)
+    {
+        if (fx == null) return;
+        SpawnImpact(fx.prefab, fx.scale, fx.lifetime, center + fx.offset);
+    }
+
+    void SpawnImpact(GameObject prefab, float scale, float lifetime, Vector2 pos)
+    {
+        if (prefab == null) return;
+
+        var go = Instantiate(prefab, new Vector3(pos.x, pos.y, 0f), Quaternion.identity);
+        go.transform.localScale = prefab.transform.localScale * scale;
+
+        // Tampil di atas semua unit. Order di prefab dipakai sebagai offset antar-bagian.
+        int layerId = Power_Fruit_Fx.LayerOf(bodySr);
+        var sprites = go.GetComponentsInChildren<SpriteRenderer>(true);
+        for (int i = 0; i < sprites.Length; i++)
+        {
+            sprites[i].sortingLayerID = layerId;
+            sprites[i].sortingOrder = Power_Fruit_Fx.TopOrder + sprites[i].sortingOrder;
+        }
+        var particles = go.GetComponentsInChildren<ParticleSystemRenderer>(true);
+        for (int i = 0; i < particles.Length; i++)
+        {
+            particles[i].sortingLayerID = layerId;
+            particles[i].sortingOrder = Power_Fruit_Fx.TopOrder + particles[i].sortingOrder;
+        }
+
+        Destroy(go, lifetime);
+    }
+
+    // =====================================================
     // EFEK SAAT SERANGAN KENA
     // =====================================================
     void OnPlayerHit(Zombie_Health enemy, int damage)
@@ -229,7 +355,7 @@ public class Power_Fruit_Controller : MonoBehaviour
                 DoFire(enemy);
                 break;
             case Power_Fruit_Type.ShadowBerry:
-                Shadow_Afterimage.Spawn(this, enemy);
+                DoShadow(enemy);
                 break;
         }
     }
@@ -239,12 +365,16 @@ public class Power_Fruit_Controller : MonoBehaviour
     {
         var struck = new HashSet<Zombie_Health>();
         int layerId = Power_Fruit_Fx.LayerOf(bodySr);
+        bool sfxPlayed = false;
 
         Vector2 lastPos = Power_Fruit_Fx.CenterOf(first);
         if (electric.zapHitTarget && !first.IsDead)
         {
             Vector2 src = BodyCenter();
             Power_Fruit_Fx.Lightning(src, lastPos, electric.glowColor, layerId);
+            SpawnImpact(electric.impact, lastPos);
+            electric.sfx.Play(lastPos);
+            sfxPlayed = true;
             first.TakeDamage(electric.damage, src);
         }
         struck.Add(first);
@@ -260,6 +390,12 @@ public class Power_Fruit_Controller : MonoBehaviour
 
             Vector2 nextPos = Power_Fruit_Fx.CenterOf(next);
             Power_Fruit_Fx.Lightning(lastPos, nextPos, electric.glowColor, layerId);
+            SpawnImpact(electric.impact, nextPos);
+            if (!sfxPlayed || electric.sfxOnEachChain)
+            {
+                electric.sfx.Play(nextPos);
+                sfxPlayed = true;
+            }
             next.TakeDamage(electric.damage, lastPos);
 
             struck.Add(next);
@@ -287,10 +423,36 @@ public class Power_Fruit_Controller : MonoBehaviour
     // ---------- Fire Apple ----------
     void DoFire(Zombie_Health enemy)
     {
+        // Impact + SFX tiap basic attack kena (walau serangan ini yang membunuh)
+        Vector2 center = Power_Fruit_Fx.CenterOf(enemy);
+        SpawnImpact(fire.impactPrefab, fire.impactScale, fire.impactLifetime, center + fire.impactOffset);
+        fire.sfx.Play(center);
+
         if (!enemy.IsDead)
             Burn_Status.Apply(enemy, fire.burnDamage, fire.burnTick, fire.burnDuration, fire.fireColor);
 
         if (fire.leaveFirePatch)
             Fire_Patch.Spawn(enemy.transform.position, fire, EnemyMask, Power_Fruit_Fx.LayerOf(bodySr));
+    }
+
+    // ---------- Shadow Berry ----------
+    void DoShadow(Zombie_Health enemy)
+    {
+        Shadow_Afterimage.Spawn(this, enemy);
+
+        Vector2 pos = Power_Fruit_Fx.CenterOf(enemy);
+        shadow.appearSfx.Play(pos);
+        StartCoroutine(ShadowStrikeRoutine(enemy, pos));
+    }
+
+    IEnumerator ShadowStrikeRoutine(Zombie_Health enemy, Vector2 fallbackPos)
+    {
+        // Alur Shadow_Afterimage: muncul -> windup -> melesat -> pukul
+        float delay = shadow.appearTime + shadow.windup + shadow.lungeTime + shadow.strikeSfxOffset;
+        if (delay > 0f) yield return new WaitForSeconds(delay);
+
+        Vector2 pos = enemy != null ? Power_Fruit_Fx.CenterOf(enemy) : fallbackPos;
+        shadow.strikeSfx.Play(pos);
+        SpawnImpact(shadow.impact, pos);
     }
 }

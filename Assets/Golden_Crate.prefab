@@ -322,6 +322,10 @@ MonoBehaviour:
   bonusDrops:
   - item: {fileID: 11400000, guid: 17ebe9caccc8c9841a4c0242b092febd, type: 2}
     percent: 0
+  - item: {fileID: 11400000, guid: 6bbc509c867cf18428a42554957072d4, type: 2}
+    percent: 0
+  - item: {fileID: 11400000, guid: 0d8a70e3496d834438a276eda207588e, type: 2}
+    percent: 0
   playPickupFx: 1
   fxStagger: 0.12
   dropFx:
@@ -348,7 +352,8 @@ MonoBehaviour:
     Ice Cream: 7.7%\r\n  Meat: 7.7%\r\n  Milk: 7.7%\r\n  Rice: 7.7%\r\n  Soda: 7.7%\r\n 
     Water: 7.7%\r\n\r\n=== BONUS LOOT (Golden Crate) ===\r\nAda isi: 100%   |   Kosong:
     0%\r\n\r\nJumlah item (kalau ada isi):\r\n  1 item: 100%\r\nRata-rata per crate:
-    1 item\r\n\r\nItem yang keluar:\r\n  Apple: 100%"
+    1 item\r\n\r\nItem yang keluar:\r\n  Fire Apple: 33.3%\r\n  Electric Banana:
+    33.3%\r\n  Shadow Berry: 33.3%"
 --- !u!114 &4133829451081316850
 MonoBehaviour:
   m_ObjectHideFlags: 0

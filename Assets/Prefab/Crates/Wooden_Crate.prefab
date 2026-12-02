@@ -280,6 +280,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e66e14881d5d05b46a00d4ea5b648f5b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  goldenCrate: 0
   lootChancePercent: 25
   countOptions:
   - amount: 1
@@ -312,7 +313,12 @@ MonoBehaviour:
   - item: {fileID: 11400000, guid: fa1166c9557cbe440afa918265e4fae7, type: 2}
     percent: 10
   - item: {fileID: 11400000, guid: 87ca08fd3ba6d164180372c26f4c45d6, type: 2}
-    percent: 10
+    percent: 20
+  bonusLootChancePercent: 100
+  bonusCountOptions:
+  - amount: 1
+    percent: 100
+  bonusDrops: []
   playPickupFx: 1
   fxStagger: 0.12
   dropFx:
@@ -334,6 +340,6 @@ MonoBehaviour:
     sortingOrderOffset: 3
   infoPersentaseEfektif: "Ada isi: 25%   |   Kosong: 75%\r\n\r\nJumlah item (kalau
     ada isi):\r\n  1 item: 75%\r\n  2 item: 25%\r\nRata-rata per crate: 0.31 item\r\n\r\nItem
-    yang keluar:\r\n  Apple: 7.7%\r\n  Banana: 7.7%\r\n  Meat: 7.7%\r\n  Cake: 7.7%\r\n 
-    Meat: 7.7%\r\n  Coffee: 7.7%\r\n  Energy Drink: 7.7%\r\n  Ice Cream: 7.7%\r\n 
-    Meat: 7.7%\r\n  Milk: 7.7%\r\n  Rice: 7.7%\r\n  Soda: 7.7%\r\n  Water: 7.7%"
+    yang keluar:\r\n  Apple: 7.1%\r\n  Banana: 7.1%\r\n  Meat: 7.1%\r\n  Cake: 7.1%\r\n 
+    Meat: 7.1%\r\n  Coffee: 7.1%\r\n  Energy Drink: 7.1%\r\n  Ice Cream: 7.1%\r\n 
+    Meat: 7.1%\r\n  Milk: 7.1%\r\n  Rice: 7.1%\r\n  Soda: 7.1%\r\n  Water: 14.3%"

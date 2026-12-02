@@ -147,6 +147,7 @@ GameObject:
   - component: {fileID: 317271942}
   - component: {fileID: 317271944}
   - component: {fileID: 317271945}
+  - component: {fileID: 317271946}
   m_Layer: 3
   m_Name: Player
   m_TagString: Untagged
@@ -722,7 +723,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   maxThirst: 100
   decayPerSecond: 2
-  dehydrationDamage: 2
+  dehydrationDamage: 10
   dehydrationInterval: 2.5
   onThirstChanged:
     m_PersistentCalls:
@@ -775,7 +776,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   startLevel: 1
   maxLevel: 0
-  baseExpToNext: 10
+  baseExpToNext: 20
   expGrowthPerLevel: 5
   gainFromZombieKills: 1
   expMultiplier: 1
@@ -851,6 +852,84 @@ MonoBehaviour:
   minPunchTime: 0.2
   debugLog: 0
   spritesUntukAutoAssign: []
+--- !u!114 &317271946
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 317271923}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7306878e69133354492a279e9eb93ba3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  electric:
+    chancePercent: 100
+    chains: 3
+    damage: 3
+    chainRange: 5
+    chainDelay: 0.25
+    zapHitTarget: 1
+    glowColor: {r: 1, g: 0.9, b: 0.25, a: 1}
+    impact:
+      prefab: {fileID: 9027514048236820045, guid: 27572e2423614244e9d0c7ffe66b1a10, type: 3}
+      scale: 1
+      lifetime: 1
+      offset: {x: 0, y: 0}
+    sfx:
+      clips:
+      - {fileID: 8300000, guid: 7c318409c429c4d4da2bcce16ce60db0, type: 3}
+      volume: 1
+      pitchRandom: 0.06
+    sfxOnEachChain: 1
+  fire:
+    burnDamage: 1
+    burnTick: 0.5
+    burnDuration: 3
+    leaveFirePatch: 1
+    patchRadius: 0.8
+    patchDuration: 4
+    patchTick: 0.25
+    fireColor: {r: 1, g: 0.5, b: 0.1, a: 1}
+    patchPrefab: {fileID: 7330394496371097789, guid: 96b5049dc36411449b3d6ea2914ba337, type: 3}
+    patchPrefabRadius: 1
+    impactPrefab: {fileID: 3042519775331041172, guid: 001771c3c7c14a749a45fefc81026a80, type: 3}
+    impactScale: 1
+    impactLifetime: 1
+    impactOffset: {x: 0, y: 0}
+    sfx:
+      clips:
+      - {fileID: 8300000, guid: 7e5172d85807ac94c95e21d640c7bfb3, type: 3}
+      volume: 1
+      pitchRandom: 0.06
+  shadow:
+    damage: 1
+    radius: 1.4
+    behindDistance: 1.3
+    appearTime: 0.12
+    windup: 0.15
+    lungeTime: 0.12
+    strikeStandOff: 0.6
+    fadeTime: 0.25
+    shadowColor: {r: 0.35, g: 0.12, b: 0.6, a: 0.75}
+    impact:
+      prefab: {fileID: 0}
+      scale: 1
+      lifetime: 1
+      offset: {x: 0, y: 0}
+    appearSfx:
+      clips:
+      - {fileID: 8300000, guid: 62f27c8709b34bf4fa92da2bff874f41, type: 3}
+      volume: 1
+      pitchRandom: 0.06
+    strikeSfx:
+      clips: []
+      volume: 1
+      pitchRandom: 0.06
+    strikeSfxOffset: 0
+  startWith: 0
+  activeView: 0
 --- !u!1 &519420028
 GameObject:
   m_ObjectHideFlags: 0
@@ -1529,6 +1608,7 @@ GameObject:
   - component: {fileID: 858066498}
   - component: {fileID: 858066499}
   - component: {fileID: 858066500}
+  - component: {fileID: 858066501}
   m_Layer: 0
   m_Name: Monkey
   m_TagString: Untagged
@@ -1987,6 +2067,84 @@ MonoBehaviour:
   minVertexDistance: 0.02
   sortingOffset: -1
   material: {fileID: 0}
+--- !u!114 &858066501
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 858066488}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7306878e69133354492a279e9eb93ba3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  electric:
+    chancePercent: 100
+    chains: 3
+    damage: 3
+    chainRange: 5
+    chainDelay: 0.25
+    zapHitTarget: 1
+    glowColor: {r: 1, g: 0.9, b: 0.25, a: 1}
+    impact:
+      prefab: {fileID: 9027514048236820045, guid: 27572e2423614244e9d0c7ffe66b1a10, type: 3}
+      scale: 1
+      lifetime: 1
+      offset: {x: 0, y: 0}
+    sfx:
+      clips:
+      - {fileID: 8300000, guid: 7c318409c429c4d4da2bcce16ce60db0, type: 3}
+      volume: 1
+      pitchRandom: 0.06
+    sfxOnEachChain: 1
+  fire:
+    burnDamage: 1
+    burnTick: 0.5
+    burnDuration: 3
+    leaveFirePatch: 1
+    patchRadius: 0.8
+    patchDuration: 4
+    patchTick: 0.25
+    fireColor: {r: 1, g: 0.5, b: 0.1, a: 1}
+    patchPrefab: {fileID: 7330394496371097789, guid: 96b5049dc36411449b3d6ea2914ba337, type: 3}
+    patchPrefabRadius: 1
+    impactPrefab: {fileID: 3042519775331041172, guid: 001771c3c7c14a749a45fefc81026a80, type: 3}
+    impactScale: 1
+    impactLifetime: 1
+    impactOffset: {x: 0, y: 0}
+    sfx:
+      clips:
+      - {fileID: 8300000, guid: 7e5172d85807ac94c95e21d640c7bfb3, type: 3}
+      volume: 1
+      pitchRandom: 0.06
+  shadow:
+    damage: 1
+    radius: 1.4
+    behindDistance: 1.3
+    appearTime: 0.12
+    windup: 0.15
+    lungeTime: 0.12
+    strikeStandOff: 0.6
+    fadeTime: 0.25
+    shadowColor: {r: 0.35, g: 0.12, b: 0.6, a: 0.75}
+    impact:
+      prefab: {fileID: 0}
+      scale: 1
+      lifetime: 1
+      offset: {x: 0, y: 0}
+    appearSfx:
+      clips:
+      - {fileID: 8300000, guid: 62f27c8709b34bf4fa92da2bff874f41, type: 3}
+      volume: 1
+      pitchRandom: 0.06
+    strikeSfx:
+      clips: []
+      volume: 1
+      pitchRandom: 0.06
+    strikeSfxOffset: 0
+  startWith: 0
+  activeView: 0
 --- !u!1 &965134511
 GameObject:
   m_ObjectHideFlags: 0
