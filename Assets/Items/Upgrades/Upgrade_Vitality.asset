@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   upgradeName: Vitality
   description: Tubuh makin kuat. Max health naik dan langsung terisi.
-  icon: {fileID: 0}
+  icon: {fileID: 21300000, guid: 88c9b7289ad08604b8b038b628ce849d, type: 3}
   color: {r: 0.95, g: 0.35, b: 0.38, a: 1}
   type: 0
   value: 20

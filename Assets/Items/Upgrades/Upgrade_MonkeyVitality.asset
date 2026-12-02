@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   upgradeName: Monkey Vitality
   description: Monyet makin tangguh. Max health monyet naik.
-  icon: {fileID: 0}
+  icon: {fileID: 21300000, guid: af8a7bfa2830c324cadc891511bb2fe9, type: 3}
   color: {r: 0.95, g: 0.35, b: 0.38, a: 1}
   type: 9
   value: 15

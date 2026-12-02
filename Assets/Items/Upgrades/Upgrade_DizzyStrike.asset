@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   upgradeName: Dizzy Strike
   description: Zombie yang dipukul monyet pingsan lebih lama.
-  icon: {fileID: 0}
+  icon: {fileID: 21300000, guid: d040dcc730c72964b8a1e66ae44fecd4, type: 3}
   color: {r: 0.72, g: 0.5, b: 1, a: 1}
   type: 7
   value: 0.5

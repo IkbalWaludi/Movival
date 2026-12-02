@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   upgradeName: Eagle Eye
   description: Jangkauan target dash player dan monyet bertambah.
-  icon: {fileID: 0}
+  icon: {fileID: 21300000, guid: 8e2fa77e10702d54891cb2b4d0a27822, type: 3}
   color: {r: 0.35, g: 0.8, b: 1, a: 1}
   type: 5
   value: 1
