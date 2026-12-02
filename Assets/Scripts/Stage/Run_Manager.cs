@@ -5,18 +5,18 @@ using UnityEngine.SceneManagement;
 
 public enum Run_State
 {
-    Playing,     // stage berjalan
-    StageClear,  // stage selesai, jeda sebelum stage berikutnya
-    Won,         // semua stage selesai
-    Lost         // player mati
+    Playing,     // stage is running
+    StageClear,  // stage complete, pause before next stage
+    Won,         // all stages complete
+    Lost         // player died
 }
 
 /// <summary>
-/// Mengatur satu run: urutan stage, kondisi menang / kalah, seed, rekor, dan mulai ulang.
-/// Pasang satu di scene. Alur: Stage 1 -> ... -> Stage N. Tujuan stage terpenuhi -> StageClear
-/// -> stage berikutnya. Stage terakhir selesai = Won. Player mati = Lost.
-/// Mulai ulang = muat ulang scene (semua state scene kembali bersih).
-/// Execution order -1000 supaya seed terpasang sebelum Ground_Generator / spawner memakai Random.
+/// Manages a single run: stage order, win / lose conditions, seed, records, and restart.
+/// Place one in the scene. Flow: Stage 1 -> ... -> Stage N. Stage objective met -> StageClear
+/// -> next stage. Final stage complete = Won. Player dies = Lost.
+/// Restart = reload the scene (all scene state is reset).
+/// Execution order -1000 so the seed is set before Ground_Generator / spawners use Random.
 /// </summary>
 [DefaultExecutionOrder(-1000)]
 public class Run_Manager : MonoBehaviour
@@ -27,19 +27,19 @@ public class Run_Manager : MonoBehaviour
     public const string WinsKey = "Movival_Wins";
 
     [Header("Stage")]
-    [Tooltip("Urutan stage dalam satu run (minimal 4 untuk brief technical test).")]
+    [Tooltip("Stage order in one run (at least 4 for the technical test brief).")]
     public Stage_Data[] stages;
-    [Tooltip("Jeda (detik nyata) antara 'Stage Clear' dan stage berikutnya.")]
+    [Tooltip("Delay (real seconds) between 'Stage Clear' and the next stage.")]
     [Min(0f)] public float stageClearDelay = 2.5f;
-    [Tooltip("Jeda (detik nyata) setelah menang / kalah sebelum layar akhir muncul, supaya efek terakhir sempat terlihat.")]
+    [Tooltip("Delay (real seconds) after winning / losing before the end screen appears, so the final effects are visible.")]
     [Min(0f)] public float endDelay = 1.2f;
 
     [Header("Seed")]
-    [Tooltip("Aktif = seed baru tiap run. Nonaktif = selalu memakai Fixed Seed (untuk debug).")]
+    [Tooltip("Enabled = new seed each run. Disabled = always use Fixed Seed (for debugging).")]
     public bool randomSeedEachRun = true;
     public int fixedSeed = 12345;
 
-    [Header("Referensi (kosong = dicari otomatis)")]
+    [Header("References (empty = found automatically)")]
     public Player_Health playerHealth;
     public Player_Exp exp;
     public Upgrade_Manager upgrades;
@@ -61,12 +61,12 @@ public class Run_Manager : MonoBehaviour
         get { return (stages != null && StageIndex >= 0 && StageIndex < stages.Length) ? stages[StageIndex] : null; }
     }
 
-    /// <summary>Stage terjauh yang pernah dicapai (tersimpan antar-run).</summary>
+    /// <summary>Furthest stage ever reached (persisted across runs).</summary>
     public static int BestStage { get { return PlayerPrefs.GetInt(BestStageKey, 0); } }
-    /// <summary>Total run yang dimenangkan (tersimpan antar-run).</summary>
+    /// <summary>Total runs won (persisted across runs).</summary>
     public static int Wins { get { return PlayerPrefs.GetInt(WinsKey, 0); } }
 
-    // Modifier stage aktif. Aman dipanggil dari script mana pun (1 kalau tidak ada Run_Manager / stage).
+    // Active stage modifiers. Safe to call from any script (returns 1 if there is no Run_Manager / stage).
     public static float ZombieSpawnMult  { get { return Mod(s => s.zombieSpawnMultiplier); } }
     public static float CrateSpawnMult   { get { return Mod(s => s.crateSpawnMultiplier); } }
     public static float HungerDecayMult  { get { return Mod(s => s.hungerDecayMultiplier); } }
@@ -78,11 +78,11 @@ public class Run_Manager : MonoBehaviour
         return get(Instance.Current);
     }
 
-    /// <summary>Stage dimulai (data, index).</summary>
+    /// <summary>Stage started (data, index).</summary>
     public event Action<Stage_Data, int> StageStarted;
-    /// <summary>Stage selesai (data, index); belum tentu run selesai.</summary>
+    /// <summary>Stage cleared (data, index); the run may not be finished yet.</summary>
     public event Action<Stage_Data, int> StageCleared;
-    /// <summary>Run berakhir: Won atau Lost. Dipicu setelah End Delay, saat game sudah di-pause.</summary>
+    /// <summary>Run ended: Won or Lost. Triggered after End Delay, when the game is paused.</summary>
     public event Action<Run_State> RunEnded;
 
     bool started;
@@ -114,11 +114,11 @@ public class Run_Manager : MonoBehaviour
 
         if (stages == null || stages.Length == 0)
         {
-            Debug.LogWarning("[Run_Manager] Daftar stage kosong. Isi Stages dengan asset Stage_Data.", this);
+            Debug.LogWarning("[Run_Manager] Stage list is empty. Assign Stage_Data assets to Stages.", this);
             yield break;
         }
 
-        // Tunggu satu frame supaya semua Start (termasuk UI yang berlangganan event) selesai.
+        // Wait one frame so all Start methods (including UI that subscribes to events) finish.
         yield return null;
         BeginStage(0);
         started = true;
@@ -138,7 +138,7 @@ public class Run_Manager : MonoBehaviour
 
         if (State != Run_State.Playing) return;
 
-        float dt = Time.deltaTime;   // waktu game: berhenti saat panel upgrade (timeScale 0)
+        float dt = Time.deltaTime;   // game time: stops during the upgrade panel (timeScale 0)
         StageTime += dt;
         RunTime += dt;
 
@@ -160,7 +160,7 @@ public class Run_Manager : MonoBehaviour
         }
     }
 
-    /// <summary>Progres tujuan stage untuk HUD, mis. "Kalahkan zombie  7 / 15".</summary>
+    /// <summary>Stage objective progress for the HUD, e.g. "Defeat zombies 7 / 15".</summary>
     public string GoalText
     {
         get
@@ -168,9 +168,9 @@ public class Run_Manager : MonoBehaviour
             var s = Current;
             if (s == null) return string.Empty;
             if (s.goal == Stage_Goal.KillCount)
-                return "Kalahkan zombie  " + Mathf.Min(StageKills, s.killTarget) + " / " + s.killTarget;
+                return "Defeat zombies  " + Mathf.Min(StageKills, s.killTarget) + " / " + s.killTarget;
             int total = Mathf.CeilToInt(s.surviveSeconds);
-            return "Bertahan  " + Mathf.Min(Mathf.FloorToInt(StageTime), total) + " / " + total + " dtk";
+            return "Survive  " + Mathf.Min(Mathf.FloorToInt(StageTime), total) + " / " + total + "s";
         }
     }
 
@@ -239,26 +239,26 @@ public class Run_Manager : MonoBehaviour
         PlayerPrefs.Save();
     }
 
-    /// <summary>Stage yang dicapai pada run ini (1-based).</summary>
+    /// <summary>Stage reached in this run (1-based).</summary>
     public int StageReached
     {
         get { return State == Run_State.Won ? StageCount : StageIndex + 1; }
     }
 
-    /// <summary>Mulai run baru: muat ulang scene aktif (seed baru kalau Random Seed Each Run aktif).</summary>
+    /// <summary>Start a new run: reload the active scene (new seed if Random Seed Each Run is enabled).</summary>
     public void Restart()
     {
         Time.timeScale = 1f;
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }
 
-    [ContextMenu("Test: selesaikan stage ini")]
+    [ContextMenu("Test: complete this stage")]
     void TestClear() { if (started && State == Run_State.Playing) CompleteStage(); }
 
-    [ContextMenu("Test: kalah")]
+    [ContextMenu("Test: lose")]
     void TestLose() { if (started) End(Run_State.Lost); }
 
-    [ContextMenu("Test: hapus rekor tersimpan")]
+    [ContextMenu("Test: clear saved records")]
     void TestResetRecords()
     {
         PlayerPrefs.DeleteKey(BestStageKey);

@@ -750,9 +750,9 @@ MonoBehaviour:
   dashSpeed: 6
   heightFactor: 0.2
   minHeight: 0
-  maxHeight: 0.25
+  maxHeight: 0.2
   stopDistance: 0.7
-  landSquash: 0
+  landSquash: 0.25
   normalDamage: 1
   stunnedDamage: 2
   fallbackGap: 0.45
@@ -1219,7 +1219,7 @@ MonoBehaviour:
   dashZoomOut: 0
   hitZoomPunch: 0
   enableStunAttackZoom: 0
-  stunAttackZoomPunch: 0
+  stunAttackZoomPunch: 0.3
   punchRecoverSpeed: 0.1
   zoomSmooth: 0.01
   hitAnim:
@@ -1254,12 +1254,8 @@ MonoBehaviour:
   comboDamageScale: 1.5
   comboKickMultiplier: 1.6
   monkeyBasicAnim:
-    sheet: {fileID: 2800000, guid: d954008ba01d7fc419962031b7633615, type: 3}
-    frames:
-    - {fileID: 774841785736996433, guid: d954008ba01d7fc419962031b7633615, type: 3}
-    - {fileID: -6282165518795503782, guid: d954008ba01d7fc419962031b7633615, type: 3}
-    - {fileID: -5068857517911294740, guid: d954008ba01d7fc419962031b7633615, type: 3}
-    - {fileID: 8634147334368082469, guid: d954008ba01d7fc419962031b7633615, type: 3}
+    sheet: {fileID: 0}
+    frames: []
     fps: 16
     size: 1
     offset: {x: 0, y: 0.5}
@@ -1300,7 +1296,7 @@ MonoBehaviour:
   comboHitSfx: {fileID: 8300000, guid: 24f8bb432c70e364682756403872d73a, type: 3}
   comboAlsoPlaysHitSfx: 0
   monkeyJumpSfx: {fileID: 8300000, guid: 7c552654dafdfd34ea9bf515b68f464e, type: 3}
-  monkeyLandSfx: {fileID: 0}
+  monkeyLandSfx: {fileID: 8300000, guid: 16effdc8696ce0548b352e312e5b83f8, type: 3}
   monkeyBasicSfx: {fileID: 0}
   monkeyHitSfx: {fileID: 8300000, guid: f6c61695d7626dc45802a20079f2a864, type: 3}
   sfxVolume: 0.9
@@ -2056,21 +2052,15 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   font: {fileID: 0}
-  roundedSprite: {fileID: 0}
   uiScale: 1.6
+  matchMenuScale: 1
   sortingOrder: 50
   exp: {fileID: 317271941}
-  barSize: {x: 340, y: 22}
-  barTopMargin: 14
-  barBackColor: {r: 0.08, g: 0.08, b: 0.12, a: 0.85}
-  barFillColor: {r: 0.55, g: 0.9, b: 0.3, a: 1}
-  badgeColor: {r: 0.98, g: 0.76, b: 0.2, a: 1}
   fillSmooth: 10
-  cardSize: {x: 230, y: 300}
-  cardSpacing: 24
   inputLockTime: 0.6
-  cardColor: {r: 0.12, g: 0.12, b: 0.17, a: 0.97}
-  cardHoverColor: {r: 0.21, g: 0.21, b: 0.29, a: 1}
+  hoverScale: 1.06
+  hoverTilt: -3
+  hoverLift: 6
 --- !u!4 &965134514
 Transform:
   m_ObjectHideFlags: 0
@@ -2096,6 +2086,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1034817703}
   - component: {fileID: 1034817702}
+  - component: {fileID: 1034817704}
   m_Layer: 0
   m_Name: UI
   m_TagString: Untagged
@@ -2116,19 +2107,17 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   font: {fileID: 0}
-  roundedSprite: {fileID: 0}
   uiScale: 1.6
   playerHealth: {fileID: 0}
   inventory: {fileID: 0}
   hunger: {fileID: 0}
   thirst: {fileID: 0}
   upgradeManager: {fileID: 0}
+  handleConsumeHotkeys: 1
   iconBackpack: {fileID: 21300000, guid: 696997c6174aecb4fb9ede343ecedd6a, type: 3}
-  iconUpgrade: {fileID: 21300000, guid: 59cc6663d1e9a014fa47ed8db7d3d591, type: 3}
+  iconUpgrade: {fileID: 0}
   iconMenu: {fileID: 21300000, guid: 2fc45f04b1e8f6a44a515f014dbd1318, type: 3}
   iconAvatar: {fileID: 0}
-  iconHeartFull: {fileID: 21300000, guid: 9a651146d513f684dba079fcb9ef22bb, type: 3}
-  iconHeartEmpty: {fileID: 21300000, guid: a9e490baceff2bb4496e53ef59968574, type: 3}
   iconCamLock: {fileID: 21300000, guid: 59a2e73f101416743a08f4ddaee3fa0e, type: 3}
   iconAutoOrbit: {fileID: 21300000, guid: 000943eb44e497a4d8955023daeafd8e, type: 3}
   iconSlotAccessory: {fileID: 0}
@@ -2136,6 +2125,15 @@ MonoBehaviour:
   iconSlotFood: {fileID: 0}
   iconSlotDrink: {fileID: 0}
   iconSlotCombo: {fileID: 0}
+  iconHealth: {fileID: 21300000, guid: 9a651146d513f684dba079fcb9ef22bb, type: 3}
+  iconHunger: {fileID: 21300000, guid: 56c9a3271475f4b4bb73081d2d027cea, type: 3}
+  iconThirst: {fileID: 21300000, guid: ba858e9245707694eb778d296073b63f, type: 3}
+  statIconSize: 20
+  statIconGap: 14
+  statIconOffsetHealth: 0
+  statIconOffsetHunger: 1
+  statIconOffsetThirst: -2.5
+  statBarSpacing: 4.5
   iconEncyclopedia: {fileID: 21300000, guid: cf4ba69482c7a624a9332f594336d9bb, type: 3}
   iconEnemy: {fileID: 21300000, guid: c2c6063315d6f4941a1c47485d744f0c, type: 3}
   iconLeaderboard: {fileID: 21300000, guid: 430aa7dd92214524686a4faa66a37afe, type: 3}
@@ -2152,7 +2150,6 @@ MonoBehaviour:
   pickupSfxPitchRandom: 0.06
   closeMenuOnFeed: 1
   coins: 1250
-  heartsFull: 4
 --- !u!4 &1034817703
 Transform:
   m_ObjectHideFlags: 0
@@ -2168,6 +2165,24 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1034817704
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1034817701}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 99fe2b95b873eb145a528e12f3577d10, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  woodTexture: {fileID: 2800000, guid: c1cd3190e451d4f40b6a8699e65615eb, type: 3}
+  parchmentTexture: {fileID: 2800000, guid: c1cd3190e451d4f40b6a8699e65615eb, type: 3}
+  defaultFont: {fileID: 11400000, guid: a760d0fee8d1c664cbbb147d58ea29a4, type: 2}
+  woodTileScale: 1
+  woodTextureAlpha: 1
+  iconScaleMultiplier: 2
 --- !u!1 &1080058331
 GameObject:
   m_ObjectHideFlags: 0
@@ -2199,17 +2214,11 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   font: {fileID: 0}
-  roundedSprite: {fileID: 0}
   uiScale: 1.6
+  matchMenuStyle: 1
   sortingOrder: 60
-  hudTopOffset: 76
-  hudColor: {r: 1, g: 1, b: 1, a: 0.9}
   bannerTime: 2.4
-  stageColor: {r: 0.98, g: 0.76, b: 0.2, a: 1}
-  clearColor: {r: 0.55, g: 0.9, b: 0.3, a: 1}
   inputLockTime: 0.5
-  winColor: {r: 0.55, g: 0.9, b: 0.3, a: 1}
-  loseColor: {r: 0.95, g: 0.3, b: 0.3, a: 1}
 --- !u!114 &1080058333
 MonoBehaviour:
   m_ObjectHideFlags: 0

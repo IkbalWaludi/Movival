@@ -2,79 +2,89 @@ using System;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using static UI_Style;
 
 /// <summary>
-/// UI EXP, dibuat sepenuhnya lewat kode (uGUI + TextMeshPro, tanpa prefab):
-/// bar EXP + badge level di tengah atas layar, teks +EXP, dan panel Level Up berisi kartu upgrade.
-/// Canvas sendiri (Sorting Order 50) supaya tidak mengubah Menu_UI. Font dan sprite bulat
-/// disalin dari Menu_UI kalau field-nya kosong. Panel memblokir klik ke game (raycast) selama tampil.
+/// EXP bar (bottom-right) + Level Up panel, styled to match the HTML "Game UI".
+/// Requires UI_Style.cs.
+///
+/// Public API (unchanged):
+///   ShowChoices(List&lt;Upgrade_Data&gt;, Func&lt;Upgrade_Data,int&gt;, int, Action&lt;Upgrade_Data&gt;)  ← used by Upgrade_Manager
+///   ShowChoices(List&lt;Upgrade_Data&gt;, Action&lt;Upgrade_Data&gt;)
+///   ShowChoices(List&lt;Upgrade_Data&gt;)
+///   Hide(), Open()/Close(), IsOpen
 /// </summary>
 public class Exp_UI : MonoBehaviour
 {
-    [Header("Umum")]
+    [Header("General")]
     public TMP_FontAsset font;
-    public Sprite roundedSprite;
     [Range(0.5f, 3f)] public float uiScale = 1.6f;
+    public bool matchMenuScale = true;
     public int sortingOrder = 50;
 
-    [Header("Sumber")]
-    [Tooltip("Kosong = dicari otomatis.")]
+    [Header("Source")]
     public Player_Exp exp;
 
-    [Header("Bar EXP")]
-    public Vector2 barSize = new Vector2(340f, 22f);
-    public float barTopMargin = 14f;
-    public Color barBackColor = new Color(0.08f, 0.08f, 0.12f, 0.85f);
-    public Color barFillColor = new Color(0.55f, 0.9f, 0.3f, 1f);
-    public Color badgeColor = new Color(0.98f, 0.76f, 0.2f, 1f);
+    [Header("Behavior")]
     [Min(1f)] public float fillSmooth = 10f;
-
-    [Header("Panel Level Up")]
-    public Vector2 cardSize = new Vector2(230f, 300f);
-    public float cardSpacing = 24f;
-    [Tooltip("Detik setelah panel muncul sebelum kartu bisa dipilih (cegah salah klik saat bertarung).")]
     [Min(0f)] public float inputLockTime = 0.6f;
-    public Color cardColor = new Color(0.12f, 0.12f, 0.17f, 0.97f);
-    public Color cardHoverColor = new Color(0.21f, 0.21f, 0.29f, 1f);
 
-    static readonly Vector2 Center = new Vector2(0.5f, 0.5f);
+    [Header("Card Hover")]
+    [Range(1f, 1.3f)] public float hoverScale = 1.06f;
+    [Tooltip("Tilt angle in degrees when hovered (negative = clockwise).")]
+    public float hoverTilt = -3f;
+    public float hoverLift = 6f;
+
+    // ---------- sizes (from CSS) ----------
+    const float CardW = 220f, CardH = 300f, CardGap = 16f;
+    const float IconSize = 92f;
+    // vertical positions of the .lu-wrap block (relative to screen center, y up), includes translateY(-20px)
+    const float TitleY = 211f, SubY = 174f, CardsY = -6f, HintY = -184f;
 
     RectTransform canvasRt;
-
-    // HUD
-    RectTransform fillRt, badgeRt;
-    TextMeshProUGUI barText, badgeText, gainText;
-    float shownRatio, targetRatio, punch;
-    float gainTimer, gainBaseY, gainLastTime;
+    RectTransform fillRt;
+    TextMeshProUGUI badgeText, gainText;
+    float shownRatio, targetRatio;
+    float gainTimer, gainTotal = 1.6f;
     int gainAccum, lastLevel;
 
-    // Panel
     GameObject panel;
     CanvasGroup panelGroup;
     TextMeshProUGUI subtitle;
     RectTransform cardsRt;
-    readonly List<RectTransform> cardRts = new List<RectTransform>();
-    readonly List<Button> cardBtns = new List<Button>();
+    readonly List<CardEntry> cards = new List<CardEntry>();
     List<Upgrade_Data> current;
     Action<Upgrade_Data> onPick;
+    Func<Upgrade_Data, int> getStacksFn;
     float openTime;
     bool open, picked, unlocked;
 
+    Upgrade_Manager upgradeMgr;
+
+    class CardEntry
+    {
+        public RectTransform root;
+        public Button button;
+        public UIHover hv;
+    }
+
     public bool IsOpen { get { return open; } }
 
-    // =====================================================
+    TextMeshProUGUI T(Transform p, string s, float size, Color c,
+                      TextAlignmentOptions a = TextAlignmentOptions.Center, bool bold = true,
+                      float spacing = 1.5f, float line = 0f)
+    { return Txt(p, font, s, size, c, a, bold, spacing, line); }
+
     void Start()
     {
         if (exp == null) exp = FindFirstObjectByType<Player_Exp>();
-        if (Menu_UI.Instance != null)
-        {
-            if (font == null) font = Menu_UI.Instance.font;
-            if (roundedSprite == null) roundedSprite = Menu_UI.Instance.roundedSprite;
-        }
+        if (Menu_UI.Instance != null && font == null) font = Menu_UI.Instance.font;
+        upgradeMgr = FindFirstObjectByType<Upgrade_Manager>();
 
-        BuildCanvas();
+        float scale = (matchMenuScale && Menu_UI.Instance != null) ? Menu_UI.Instance.uiScale : uiScale;
+        canvasRt = MakeCanvas(transform, "EXPCanvas", sortingOrder, scale);
+
         BuildHud();
         BuildPanel();
         panel.SetActive(false);
@@ -87,7 +97,7 @@ public class Exp_UI : MonoBehaviour
             OnExpChanged(exp.CurrentExp, exp.ExpToNext, exp.Level);
             shownRatio = targetRatio;
         }
-        else Debug.LogWarning("[Exp_UI] Player_Exp tidak ditemukan.", this);
+        else Debug.LogWarning("[Exp_UI] Player_Exp not found.", this);
     }
 
     void OnDestroy()
@@ -100,264 +110,225 @@ public class Exp_UI : MonoBehaviour
     }
 
     // =====================================================
-    // helper UI
+    // .exp-bar : "Lv n" badge 28x14 + 3px track (bottom-right, above the stat bars)
     // =====================================================
-    static RectTransform R(string n, Transform parent)
-    {
-        var go = new GameObject(n, typeof(RectTransform));
-        go.transform.SetParent(parent, false);
-        return go.GetComponent<RectTransform>();
-    }
-
-    static void Stretch(RectTransform r, float l = 0f, float t = 0f, float rt = 0f, float b = 0f)
-    {
-        r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one;
-        r.offsetMin = new Vector2(l, b); r.offsetMax = new Vector2(-rt, -t);
-    }
-
-    static void Place(RectTransform r, Vector2 aMin, Vector2 aMax, Vector2 pivot, Vector2 pos, Vector2 size)
-    {
-        r.anchorMin = aMin; r.anchorMax = aMax; r.pivot = pivot;
-        r.anchoredPosition = pos; r.sizeDelta = size;
-    }
-
-    Image Img(Transform parent, string n, Color c, bool raycast = false, bool round = true)
-    {
-        var r = R(n, parent);
-        var img = r.gameObject.AddComponent<Image>();
-        img.color = c;
-        img.raycastTarget = raycast;
-        if (round && roundedSprite != null) { img.sprite = roundedSprite; img.type = Image.Type.Sliced; }
-        return img;
-    }
-
-    TextMeshProUGUI Txt(Transform parent, string s, float size, Color c, TextAlignmentOptions a = TextAlignmentOptions.Center)
-    {
-        var r = R("Text", parent);
-        Stretch(r);
-        var t = r.gameObject.AddComponent<TextMeshProUGUI>();
-        t.text = s; t.fontSize = size; t.color = c; t.alignment = a;
-        t.raycastTarget = false; t.richText = true; t.fontStyle = FontStyles.Bold;
-        if (font != null) t.font = font;
-        return t;
-    }
-
-    static float EaseOutBack(float x)
-    {
-        const float c1 = 1.70158f, c3 = c1 + 1f;
-        x = Mathf.Clamp01(x) - 1f;
-        return 1f + c3 * x * x * x + c1 * x * x;
-    }
-
-    // =====================================================
-    // build
-    // =====================================================
-    void BuildCanvas()
-    {
-        var cgo = new GameObject("EXPCanvas");
-        cgo.transform.SetParent(transform, false);
-        var canvas = cgo.AddComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = sortingOrder;
-        var cs = cgo.AddComponent<CanvasScaler>();
-        cs.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        cs.referenceResolution = new Vector2(1920f / uiScale, 1080f / uiScale);
-        cs.matchWidthOrHeight = 1f;
-        cgo.AddComponent<GraphicRaycaster>();
-        canvasRt = cgo.GetComponent<RectTransform>();
-
-        if (FindFirstObjectByType<EventSystem>() == null)
-        {
-            var es = new GameObject("EventSystem", typeof(EventSystem));
-#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
-            es.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
-#else
-            es.AddComponent<StandaloneInputModule>();
-#endif
-        }
-    }
-
     void BuildHud()
     {
+        float w = 182f, bottom = 132f;
+        var menu = Menu_UI.Instance;
+        if (menu != null) { w = menu.StatBarWidth; bottom = menu.StatusStackTop + 9f; }   // HTML: bottom 132
+
         var root = R("ExpBar", canvasRt);
-        Place(root, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-              new Vector2(0f, -barTopMargin), barSize);
+        Place(root, BR, BR, new Vector2(-16f, bottom), new Vector2(w, 15f));
 
-        var back = Img(root, "Back", barBackColor);
-        Stretch(back.rectTransform);
+        var badge = Box(root, "LvBadge", cAccent, cOutline, 3);
+        Place(badge.rectTransform, ML, ML, Vector2.zero, new Vector2(28f, 14f));
+        badgeText = T(badge.transform, "Lv 1", 9f, cInk, TextAlignmentOptions.Center, true, 2f);
 
-        var area = R("FillArea", root);
-        Stretch(area, 3f, 3f, 3f, 3f);
-        var fill = Img(area, "Fill", barFillColor, false, false);
+        var track = Box(root, "Track", cOutline, Color.clear, 2);
+        var tr = track.rectTransform;
+        tr.anchorMin = new Vector2(0f, 0.5f); tr.anchorMax = new Vector2(1f, 0.5f); tr.pivot = Mid;
+        tr.offsetMin = new Vector2(33f, -4f); tr.offsetMax = new Vector2(0f, 4f);
+
+        var fill = Box(track.transform, "Fill", cBlue, Color.clear, 1);
+        Stretch(fill.rectTransform, 1.5f, 1.5f, 1.5f, 1.5f);
         fillRt = fill.rectTransform;
-        fillRt.anchorMin = Vector2.zero; fillRt.anchorMax = new Vector2(0f, 1f);
-        fillRt.offsetMin = fillRt.offsetMax = Vector2.zero;
+        fillRt.anchorMax = new Vector2(0f, 1f);
 
-        barText = Txt(root, "EXP", 11f, Color.white);
-
-        var badge = Img(root, "LvBadge", badgeColor);
-        badgeRt = badge.rectTransform;
-        Place(badgeRt, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), Center, new Vector2(-2f, 0f), new Vector2(54f, 34f));
-        badgeText = Txt(badge.transform, "Lv 1", 15f, new Color(0.15f, 0.1f, 0f, 1f));
-
-        gainText = Txt(canvasRt, string.Empty, 14f, new Color(0.7f, 1f, 0.5f, 1f));
-        gainBaseY = -(barTopMargin + barSize.y + 8f);
-        Place(gainText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-              new Vector2(0f, gainBaseY), new Vector2(240f, 24f));
+        // .gain : "+45 EXP" above the bar (bottom: 100% + 4px)
+        gainText = T(canvasRt, "", 12f, cGreen, TextAlignmentOptions.Right, true, 3.3f);
+        Place(gainText.rectTransform, BR, BR, new Vector2(-16f, bottom + 15f + 4f), new Vector2(200f, 18f));
         gainText.alpha = 0f;
     }
 
+    // =====================================================
+    // .lu-wrap : title, subtitle, 3 cards, hint
+    // =====================================================
     void BuildPanel()
     {
         var pr = R("LevelUpPanel", canvasRt);
         Stretch(pr);
         var dim = pr.gameObject.AddComponent<Image>();
-        dim.color = new Color(0f, 0f, 0f, 0.72f);
-        dim.raycastTarget = true;   // memblokir klik ke game selama panel tampil
+        dim.color = cBackdrop; dim.raycastTarget = true;
         panelGroup = pr.gameObject.AddComponent<CanvasGroup>();
         panel = pr.gameObject;
 
-        var title = Txt(pr, "LEVEL UP!", 46f, badgeColor);
-        Place(title.rectTransform, Center, Center, Center, new Vector2(0f, 205f), new Vector2(800f, 60f));
+        var title = T(pr, "LEVEL UP!", 30f, cGold, TextAlignmentOptions.Center, true, 5f);
+        Place(title.rectTransform, Mid, Mid, new Vector2(0f, TitleY), new Vector2(820f, 44f));
 
-        subtitle = Txt(pr, string.Empty, 17f, new Color(1f, 1f, 1f, 0.85f));
-        Place(subtitle.rectTransform, Center, Center, Center, new Vector2(0f, 160f), new Vector2(800f, 28f));
+        subtitle = T(pr, string.Empty, 13f, cTextDim, TextAlignmentOptions.Center, false);
+        Place(subtitle.rectTransform, Mid, Mid, new Vector2(0f, SubY), new Vector2(820f, 20f));
 
         cardsRt = R("Cards", pr);
-        Place(cardsRt, Center, Center, Center, new Vector2(0f, -25f),
-              new Vector2(cardSize.x * 3f + cardSpacing * 2f + 40f, cardSize.y));
-        var h = cardsRt.gameObject.AddComponent<HorizontalLayoutGroup>();
-        h.spacing = cardSpacing;
-        h.childAlignment = TextAnchor.MiddleCenter;
-        h.childControlWidth = false; h.childControlHeight = false;
-        h.childForceExpandWidth = false; h.childForceExpandHeight = false;
+        Place(cardsRt, Mid, Mid, new Vector2(0f, CardsY), new Vector2(CardW * 3f + CardGap * 2f, CardH));
 
-        var hint = Txt(pr, "Pilih satu upgrade   |   tekan 1 / 2 / 3 atau klik kartu", 14f, new Color(1f, 1f, 1f, 0.6f));
-        Place(hint.rectTransform, Center, Center, Center, new Vector2(0f, -215f), new Vector2(800f, 24f));
+        var hint = T(pr, "Choose upgrade [1] [2] [3] or click a card", 12f, cTextMute, TextAlignmentOptions.Center, false);
+        Place(hint.rectTransform, Mid, Mid, new Vector2(0f, HintY), new Vector2(820f, 18f));
     }
 
-    void BuildCard(int i, Upgrade_Data d, int stacks)
+    Vector2 GetCardBasePosition(int index, int totalCount)
     {
-        var card = R("Card" + (i + 1), cardsRt);
-        card.sizeDelta = cardSize;
-        var bg = card.gameObject.AddComponent<Image>();
-        bg.color = Color.white;
-        bg.raycastTarget = true;
-        if (roundedSprite != null) { bg.sprite = roundedSprite; bg.type = Image.Type.Sliced; }
+        float totalW = totalCount * CardW + Mathf.Max(0, totalCount - 1) * CardGap;
+        float startX = -totalW * 0.5f + CardW * 0.5f;
+        return new Vector2(startX + index * (CardW + CardGap), 0f);
+    }
 
-        var btn = card.gameObject.AddComponent<Button>();
-        btn.targetGraphic = bg;
+    // .lucard : 220x300, glass radius 10
+    void BuildCard(int i, int totalCount, Upgrade_Data d, int stacks)
+    {
+        var box = Glass(cardsRt, "Card" + (i + 1), 10);
+        var card = box.rectTransform;
+        Place(card, Mid, Mid, GetCardBasePosition(i, totalCount), new Vector2(CardW, CardH));
+
+        var btn = box.gameObject.AddComponent<Button>();
+        btn.targetGraphic = box;
         btn.navigation = new Navigation { mode = Navigation.Mode.None };
-        var cb = btn.colors;
-        cb.normalColor = cardColor;
-        cb.highlightedColor = cardHoverColor;
-        cb.pressedColor = new Color(0.3f, 0.3f, 0.4f, 1f);
-        cb.selectedColor = cardColor;
-        cb.disabledColor = cardColor;
-        cb.colorMultiplier = 1f;
-        cb.fadeDuration = 0.08f;
-        btn.colors = cb;
+        btn.transition = Selectable.Transition.None;
         btn.interactable = false;
         int idx = i;
         btn.onClick.AddListener(() => Choose(idx));
 
-        float w = cardSize.x - 20f;
+        // no hover outline: the ring hover color equals the normal border color.
+        // press scale = 1 so UIHover never fights the hover scale/tilt animation in Update().
+        var hv = Hoverable(box, box.color, cGlassBorder, 1f);
+        hv.hoverEnabled = false;
 
-        var stripe = Img(card, "Stripe", d.color, false, false);
-        Place(stripe.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), Vector2.zero, new Vector2(0f, 6f));
+        // .key  "[1]"  (top-left)
+        var key = Box(card, "Key", W(0.07f), Color.clear, 4);
+        Place(key.rectTransform, TL, TL, new Vector2(12f, -12f), new Vector2(28f, 20f));
+        T(key.transform, "[" + (i + 1) + "]", 11f, cTextMute);
 
-        var key = Txt(card, "[" + (i + 1) + "]", 13f, new Color(1f, 1f, 1f, 0.5f), TextAlignmentOptions.Right);
-        Place(key.rectTransform, Vector2.one, Vector2.one, Vector2.one, new Vector2(-10f, -14f), new Vector2(50f, 20f));
+        // .stack  "NEW" / "LV 1>2"  (top-right). Replace ">" with "→" if your TMP font has that glyph.
+        string stackLabel = stacks <= 0 ? "NEW" : ("LV " + stacks + ">" + (stacks + 1));
+        var st = Box(card, "Stack", Hex(251, 191, 36, 0.10f), Color.clear, 4);
+        Place(st.rectTransform, TR, TR, new Vector2(-12f, -12f), new Vector2(stacks <= 0 ? 40f : 58f, 20f));
+        T(st.transform, stackLabel, 11f, cGold, TextAlignmentOptions.Center, true, 2.7f);
 
-        var ic = Img(card, "IconBg", new Color(d.color.r, d.color.g, d.color.b, 0.28f));
-        Place(ic.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -30f), new Vector2(72f, 72f));
+        // big icon, no background box
+        var ico = R("Ico", card);
+        Place(ico, TC, TC, new Vector2(0f, -38f), new Vector2(IconSize, IconSize));
+        if (d.icon != null && d.icon.texture != null) d.icon.texture.filterMode = FilterMode.Point;
         if (d.icon != null)
         {
-            var im = Img(ic.transform, "Icon", Color.white, false, false);
-            Stretch(im.rectTransform, 8f, 8f, 8f, 8f);
-            im.sprite = d.icon; im.preserveAspect = true;
+            var ir = R("Icon", ico); Stretch(ir);
+            var ic = ir.gameObject.AddComponent<Image>();
+            ic.sprite = d.icon; ic.preserveAspect = true; ic.raycastTarget = false;
         }
-        else
-        {
-            string letter = string.IsNullOrEmpty(d.upgradeName) ? "?" : d.upgradeName.Substring(0, 1).ToUpperInvariant();
-            Txt(ic.transform, letter, 32f, d.color);
-        }
+        else T(ico, string.IsNullOrEmpty(d.upgradeName) ? "?" : d.upgradeName.Substring(0, 1).ToUpper(), 54f, cText);
 
-        var nameT = Txt(card, d.upgradeName, 21f, Color.white);
-        Place(nameT.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -116f), new Vector2(w, 30f));
+        // .nm  15px bold
+        var nm = T(card, string.IsNullOrEmpty(d.upgradeName) ? "Upgrade" : d.upgradeName, 15f, cText, TextAlignmentOptions.Center, true, 2.5f);
+        Place(nm.rectTransform, TC, TC, new Vector2(0f, -136f), new Vector2(180f, 22f));
 
-        var stat = Txt(card, d.StatsText, 16f, Color.Lerp(d.color, Color.white, 0.35f));
-        Place(stat.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -150f), new Vector2(w, 26f));
+        // .ds  12px dim, line-height 1.55
+        var ds = T(card, d.description, 12f, cTextDim, TextAlignmentOptions.Top, false, 1.5f, 24f);
+        Place(ds.rectTransform, TC, TC, new Vector2(0f, -162f), new Vector2(180f, 78f));
 
-        var desc = Txt(card, d.description, 13f, new Color(1f, 1f, 1f, 0.75f), TextAlignmentOptions.Top);
-        desc.fontStyle = FontStyles.Normal;
-        Place(desc.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -184f), new Vector2(w - 10f, 80f));
+        // .st  12px bold accent (pinned to the bottom, padding 20)
+        var stats = T(card, d.StatsText, 12f, cAccent, TextAlignmentOptions.Center, true, 1.5f);
+        Place(stats.rectTransform, BC, BC, new Vector2(0f, 20f), new Vector2(180f, 17f));
 
-        string stackLabel = stacks <= 0 ? "NEW" : ("Lv " + stacks + " > " + (stacks + 1));
-        var st = Txt(card, stackLabel, 13f, new Color(1f, 1f, 1f, 0.5f));
-        Place(st.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 14f), new Vector2(w, 22f));
-
-        card.localScale = Vector3.zero;
-        cardRts.Add(card);
-        cardBtns.Add(btn);
-    }
-
-    void ClearCards()
-    {
-        foreach (var c in cardRts)
-        {
-            if (c == null) continue;
-            c.gameObject.SetActive(false);   // langsung keluar dari layout
-            Destroy(c.gameObject);
-        }
-        cardRts.Clear();
-        cardBtns.Clear();
+        cards.Add(new CardEntry { root = card, button = btn, hv = hv });
     }
 
     // =====================================================
-    // API panel (dipanggil Upgrade_Manager)
+    // PUBLIC API
     // =====================================================
-    public void ShowChoices(List<Upgrade_Data> choices, Func<Upgrade_Data, int> stackLookup, int level, Action<Upgrade_Data> pickCallback)
+    public void ShowChoices(List<Upgrade_Data> choices,
+                            Func<Upgrade_Data, int> getStacks,
+                            int playerLevel,
+                            Action<Upgrade_Data> onPick)
     {
-        if (panel == null) { if (pickCallback != null && choices.Count > 0) pickCallback(choices[0]); return; }
+        if (open || choices == null || choices.Count == 0) return;
+
+        foreach (var c in cards)
+            if (c != null && c.root != null) Destroy(c.root.gameObject);
+        cards.Clear();
+
+        if (upgradeMgr == null) upgradeMgr = FindFirstObjectByType<Upgrade_Manager>();
 
         current = choices;
-        onPick = pickCallback;
-        ClearCards();
-        subtitle.text = "Level " + level + "  -  pilih satu upgrade";
-        for (int i = 0; i < choices.Count; i++)
-            BuildCard(i, choices[i], stackLookup != null ? stackLookup(choices[i]) : 0);
+        this.getStacksFn = getStacks;
+        this.onPick = onPick;
+        open = true;
+        picked = false;
+        unlocked = false;
+        openTime = Time.unscaledTime;
 
         panel.SetActive(true);
         panelGroup.alpha = 0f;
-        LayoutRebuilder.ForceRebuildLayoutImmediate(cardsRt);
-        openTime = Time.unscaledTime;
-        open = true; picked = false; unlocked = false;
+        if (subtitle != null)
+            subtitle.text = "Level " + playerLevel + " — choose one of " + choices.Count + " upgrades";
+
+        for (int i = 0; i < choices.Count; i++)
+        {
+            int stacks = (getStacks != null && choices[i] != null) ? getStacks(choices[i]) : 0;
+            BuildCard(i, choices.Count, choices[i], stacks);
+        }
+    }
+
+    public void ShowChoices(List<Upgrade_Data> choices, Action<Upgrade_Data> onPick)
+    {
+        if (upgradeMgr == null) upgradeMgr = FindFirstObjectByType<Upgrade_Manager>();
+        Func<Upgrade_Data, int> getStacks = d => (upgradeMgr != null) ? upgradeMgr.GetStacks(d) : 0;
+        int lv = (exp != null) ? exp.Level : 1;
+        ShowChoices(choices, getStacks, lv, onPick);
+    }
+
+    public void ShowChoices(List<Upgrade_Data> choices)
+    {
+        ShowChoices(choices, (Action<Upgrade_Data>)null);
     }
 
     public void Hide()
     {
         open = false;
-        current = null;
+        picked = false;
         if (panel != null) panel.SetActive(false);
-        ClearCards();
+        foreach (var c in cards)
+            if (c != null && c.root != null) Destroy(c.root.gameObject);
+        cards.Clear();
+        current = null;
+        onPick = null;
+        getStacksFn = null;
     }
 
-    void Choose(int i)
+    public void Open(List<Upgrade_Data> choices, Action<Upgrade_Data> pick) { ShowChoices(choices, pick); }
+    public void Close() { Hide(); }
+
+    // =====================================================
+    // internal
+    // =====================================================
+    void Choose(int index)
     {
-        if (!open || picked || current == null || i < 0 || i >= current.Count) return;
-        if (Time.unscaledTime - openTime < inputLockTime) return;
+        if (!open || !unlocked || picked) return;
+        if (current == null || index < 0 || index >= current.Count) return;
         picked = true;
-        var d = current[i];
-        if (onPick != null) onPick(d);
+        var pick = current[index];
+        var cb = onPick;
+        Hide();
+        cb?.Invoke(pick);
     }
 
-    static bool KeyDown(int i)
+    void OnExpChanged(int cur, int toNext, int lv)
+    {
+        targetRatio = toNext > 0 ? Mathf.Clamp01((float)cur / toNext) : 0f;
+        if (badgeText != null) badgeText.text = "Lv " + lv;
+        if (lv > lastLevel) lastLevel = lv;
+    }
+
+    void OnExpGained(int amt)
+    {
+        gainAccum += amt;
+        gainTimer = gainTotal;
+    }
+
+    static bool KeyDown(int idx)
     {
 #if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
         var k = UnityEngine.InputSystem.Keyboard.current;
         if (k == null) return false;
-        switch (i)
+        switch (idx)
         {
             case 0: return k.digit1Key.wasPressedThisFrame || k.numpad1Key.wasPressedThisFrame;
             case 1: return k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame;
@@ -365,83 +336,74 @@ public class Exp_UI : MonoBehaviour
         }
         return false;
 #else
-        return Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha1 + i)) || Input.GetKeyDown((KeyCode)((int)KeyCode.Keypad1 + i));
+        return Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha1 + idx))
+            || Input.GetKeyDown((KeyCode)((int)KeyCode.Keypad1 + idx));
 #endif
     }
 
-    // =====================================================
-    // event EXP
-    // =====================================================
-    void OnExpChanged(int cur, int need, int level)
-    {
-        if (level != lastLevel)
-        {
-            lastLevel = level;
-            shownRatio = 0f;
-            punch = 1f;
-        }
-        bool max = exp != null && exp.IsMaxLevel;
-        targetRatio = max ? 1f : (need > 0 ? Mathf.Clamp01((float)cur / need) : 0f);
-        if (barText != null) barText.text = max ? "MAX" : ("EXP  " + cur + " / " + need);
-        if (badgeText != null) badgeText.text = "Lv " + level;
-    }
-
-    void OnExpGained(int amount)
-    {
-        if (gainText == null) return;
-        gainAccum = (Time.unscaledTime - gainLastTime < 0.8f) ? gainAccum + amount : amount;
-        gainLastTime = Time.unscaledTime;
-        gainText.text = "+" + gainAccum + " EXP";
-        gainText.alpha = 1f;
-        gainTimer = 1.2f;
-    }
-
-    // =====================================================
     void Update()
     {
         float dt = Time.unscaledDeltaTime;
+        float t = Time.unscaledTime;
 
-        // bar EXP
-        shownRatio = Mathf.Lerp(shownRatio, targetRatio, 1f - Mathf.Exp(-fillSmooth * dt));
-        if (fillRt != null) fillRt.anchorMax = new Vector2(Mathf.Clamp01(shownRatio), 1f);
+        // ---- EXP fill (.3s transition) ----
+        shownRatio = Mathf.MoveTowards(shownRatio, targetRatio, dt * fillSmooth);
+        if (fillRt != null) fillRt.anchorMax = new Vector2(shownRatio, 1f);
 
-        if (punch > 0f)
-        {
-            punch = Mathf.Max(0f, punch - dt * 2.2f);
-            if (badgeRt != null) badgeRt.localScale = Vector3.one * (1f + 0.45f * Mathf.Sin(punch * Mathf.PI));
-        }
-
-        if (gainTimer > 0f && gainText != null)
+        // ---- "+n EXP": .3s fade in, hold, .3s fade out ----
+        if (gainTimer > 0f)
         {
             gainTimer -= dt;
-            gainText.alpha = Mathf.Clamp01(gainTimer / 0.4f);
-            var p = gainText.rectTransform.anchoredPosition;
-            p.y = gainBaseY - (1f - Mathf.Clamp01(gainTimer / 1.2f)) * 10f;
-            gainText.rectTransform.anchoredPosition = p;
+            float elapsed = gainTotal - gainTimer;
+            float a = Mathf.Min(Mathf.Clamp01(elapsed / 0.3f), Mathf.Clamp01(gainTimer / 0.3f));
+            if (gainText != null) { gainText.alpha = a; gainText.text = "+" + gainAccum + " EXP"; }
         }
-
-        // panel level up
-        if (!open) return;
-        float t = Time.unscaledTime - openTime;
-        panelGroup.alpha = Mathf.Clamp01(t / 0.15f);
-        for (int i = 0; i < cardRts.Count; i++)
+        else if (gainText != null && gainText.alpha > 0f)
         {
-            float k = Mathf.Clamp01((t - 0.05f - i * 0.07f) / 0.28f);
-            cardRts[i].localScale = Vector3.one * EaseOutBack(k);
+            gainText.alpha = 0f;
+            gainAccum = 0;
         }
 
-        if (!unlocked && t >= inputLockTime)
+        // ---- Level Up panel ----
+        if (!open) return;
+
+        panelGroup.alpha = Mathf.Clamp01((t - openTime) / 0.18f);
+
+        if (!unlocked && (t - openTime) >= inputLockTime)
         {
             unlocked = true;
-            foreach (var b in cardBtns) if (b != null) b.interactable = true;
+            foreach (var c in cards)
+            {
+                if (c.button != null) c.button.interactable = true;
+                if (c.hv != null) c.hv.hoverEnabled = true;
+            }
         }
 
-        if (unlocked && !picked && current != null)
+        // hover animation: lift + slight tilt + slight scale-up (smoothed)
+        float lerp = 1f - Mathf.Exp(-16f * dt);   // .18s transition
+        for (int i = 0; i < cards.Count; i++)
         {
-            for (int i = 0; i < 3 && i < current.Count; i++)
-            {
-                if (KeyDown(i)) { Choose(i); break; }
-            }
+            var c = cards[i];
+            if (c.root == null) continue;
+            bool hov = c.hv != null && c.hv.IsOver && unlocked;
+
+            Vector2 targetPos = GetCardBasePosition(i, cards.Count) + (hov ? new Vector2(0f, hoverLift) : Vector2.zero);
+            c.root.anchoredPosition = Vector2.Lerp(c.root.anchoredPosition, targetPos, lerp);
+
+            float targetScale = hov ? hoverScale : 1f;
+            float s = Mathf.Lerp(c.root.localScale.x, targetScale, lerp);
+            c.root.localScale = new Vector3(s, s, 1f);
+
+            float curZ = c.root.localEulerAngles.z;
+            float z = Mathf.LerpAngle(curZ, hov ? hoverTilt : 0f, lerp);
+            c.root.localRotation = Quaternion.Euler(0f, 0f, z);
+        }
+
+        if (unlocked && !picked)
+        {
+            if (KeyDown(0)) Choose(0);
+            else if (KeyDown(1)) Choose(1);
+            else if (KeyDown(2)) Choose(2);
         }
     }
 }

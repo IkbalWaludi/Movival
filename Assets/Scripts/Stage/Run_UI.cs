@@ -1,69 +1,80 @@
 using System;
 using TMPro;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using static UI_Style;
 
 /// <summary>
-/// UI run, dibuat sepenuhnya lewat kode (uGUI + TextMeshPro, tanpa prefab), pola sama dengan Exp_UI:
-/// teks stage + progres tujuan (di bawah bar EXP), banner "STAGE n" / "STAGE CLEAR",
-/// dan layar akhir (VICTORY / GAME OVER) berisi ringkasan run + tombol Run Baru (atau tombol R).
-/// Canvas sendiri (Sorting Order 60, di atas Exp_UI 50). Waktu memakai unscaled karena
-/// layar akhir tampil saat Time.timeScale = 0.
+/// Run UI (stage chip, stage banner, Victory / Game Over screen) styled to match the HTML "Game UI".
+/// Requires UI_Style.cs.
 /// </summary>
 public class Run_UI : MonoBehaviour
 {
-    [Header("Umum")]
+    [Header("General")]
     public TMP_FontAsset font;
-    public Sprite roundedSprite;
     [Range(0.5f, 3f)] public float uiScale = 1.6f;
+    [Tooltip("If Menu_UI exists, use its uiScale so every canvas has the same size.")]
+    public bool matchMenuStyle = true;
     public int sortingOrder = 60;
-
-    [Header("HUD")]
-    [Tooltip("Jarak teks stage dari tepi atas layar (di bawah bar EXP dan teks +EXP).")]
-    public float hudTopOffset = 76f;
-    public Color hudColor = new Color(1f, 1f, 1f, 0.9f);
 
     [Header("Banner")]
     [Min(0.5f)] public float bannerTime = 2.4f;
-    public Color stageColor = new Color(0.98f, 0.76f, 0.2f, 1f);
-    public Color clearColor = new Color(0.55f, 0.9f, 0.3f, 1f);
 
-    [Header("Layar akhir")]
-    [Tooltip("Detik setelah layar akhir muncul sebelum tombol / R bisa dipakai (cegah salah klik).")]
+    [Header("End Screen")]
+    [Tooltip("Seconds after the end screen appears before the button / R key can be used.")]
     [Min(0f)] public float inputLockTime = 0.5f;
-    public Color winColor = new Color(0.55f, 0.9f, 0.3f, 1f);
-    public Color loseColor = new Color(0.95f, 0.3f, 0.3f, 1f);
 
-    static readonly Vector2 Center = new Vector2(0.5f, 0.5f);
+    // ---------- sizes (from CSS) ----------
+    const float ChipW = 310f, ChipH = 60f, ChipTop = 16f;
+    const float BannerW = 380f, BannerH = 104f, BannerTop = 96f;
+    const float EndW = 480f, EndH = 420f;
+    const float RowH = 24.7f;   // 13px * line-height 1.9
 
     Run_Manager run;
+    Exp_UI expUi;
     RectTransform canvasRt;
 
+    // stage chip
+    CanvasGroup hudGroup;
     TextMeshProUGUI hudText;
+    RectTransform hudFill;
     float hudTimer;
 
+    // banner
+    RectTransform bannerRt;
     CanvasGroup bannerGroup;
     TextMeshProUGUI bannerTitle, bannerSub;
     float bannerTimer;
 
+    // end screen
     GameObject endPanel;
     CanvasGroup endGroup;
-    TextMeshProUGUI endTitle, endSub, endBody;
+    TextMeshProUGUI endTitle, endSub;
+    readonly TextMeshProUGUI[] rowLabel = new TextMeshProUGUI[6];
+    readonly TextMeshProUGUI[] rowValue = new TextMeshProUGUI[6];
     float endOpenTime;
     bool endOpen;
+
+    TextMeshProUGUI T(Transform p, string s, float size, Color c,
+                      TextAlignmentOptions a = TextAlignmentOptions.Center, bool bold = true,
+                      float spacing = 1.5f, float line = 0f)
+    { return Txt(p, font, s, size, c, a, bold, spacing, line); }
 
     // =====================================================
     void Start()
     {
         run = Run_Manager.Instance;
-        if (Menu_UI.Instance != null)
+        expUi = FindFirstObjectByType<Exp_UI>();
+
+        float scale = uiScale;
+        var menu = Menu_UI.Instance;
+        if (menu != null)
         {
-            if (font == null) font = Menu_UI.Instance.font;
-            if (roundedSprite == null) roundedSprite = Menu_UI.Instance.roundedSprite;
+            if (font == null) font = menu.font;
+            if (matchMenuStyle) scale = menu.uiScale;
         }
 
-        BuildCanvas();
+        canvasRt = MakeCanvas(transform, "RunCanvas", sortingOrder, scale);
         BuildHud();
         BuildBanner();
         BuildEnd();
@@ -75,7 +86,7 @@ public class Run_UI : MonoBehaviour
             run.StageCleared += OnStageCleared;
             run.RunEnded += OnRunEnded;
         }
-        else Debug.LogWarning("[Run_UI] Run_Manager tidak ditemukan.", this);
+        else Debug.LogWarning("[Run_UI] Run_Manager not found.", this);
     }
 
     void OnDestroy()
@@ -89,155 +100,110 @@ public class Run_UI : MonoBehaviour
     }
 
     // =====================================================
-    // helper UI
+    // .stage-chip : 310 x 56, padding 10 16 14, 13px label + 5px bar
     // =====================================================
-    static RectTransform R(string n, Transform parent)
-    {
-        var go = new GameObject(n, typeof(RectTransform));
-        go.transform.SetParent(parent, false);
-        return go.GetComponent<RectTransform>();
-    }
-
-    static void Stretch(RectTransform r)
-    {
-        r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one;
-        r.offsetMin = Vector2.zero; r.offsetMax = Vector2.zero;
-    }
-
-    static void Place(RectTransform r, Vector2 aMin, Vector2 aMax, Vector2 pivot, Vector2 pos, Vector2 size)
-    {
-        r.anchorMin = aMin; r.anchorMax = aMax; r.pivot = pivot;
-        r.anchoredPosition = pos; r.sizeDelta = size;
-    }
-
-    Image Img(Transform parent, string n, Color c, bool raycast = false, bool round = true)
-    {
-        var r = R(n, parent);
-        var img = r.gameObject.AddComponent<Image>();
-        img.color = c;
-        img.raycastTarget = raycast;
-        if (round && roundedSprite != null) { img.sprite = roundedSprite; img.type = Image.Type.Sliced; }
-        return img;
-    }
-
-    TextMeshProUGUI Txt(Transform parent, string s, float size, Color c, TextAlignmentOptions a = TextAlignmentOptions.Center)
-    {
-        var r = R("Text", parent);
-        Stretch(r);
-        var t = r.gameObject.AddComponent<TextMeshProUGUI>();
-        t.text = s; t.fontSize = size; t.color = c; t.alignment = a;
-        t.raycastTarget = false; t.richText = true; t.fontStyle = FontStyles.Bold;
-        if (font != null) t.font = font;
-        return t;
-    }
-
-    // =====================================================
-    // build
-    // =====================================================
-    void BuildCanvas()
-    {
-        var cgo = new GameObject("RunCanvas");
-        cgo.transform.SetParent(transform, false);
-        var canvas = cgo.AddComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = sortingOrder;
-        var cs = cgo.AddComponent<CanvasScaler>();
-        cs.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        cs.referenceResolution = new Vector2(1920f / uiScale, 1080f / uiScale);
-        cs.matchWidthOrHeight = 1f;
-        cgo.AddComponent<GraphicRaycaster>();
-        canvasRt = cgo.GetComponent<RectTransform>();
-
-        if (FindFirstObjectByType<EventSystem>() == null)
-        {
-            var es = new GameObject("EventSystem", typeof(EventSystem));
-#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
-            es.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
-#else
-            es.AddComponent<StandaloneInputModule>();
-#endif
-        }
-    }
-
     void BuildHud()
     {
-        hudText = Txt(canvasRt, string.Empty, 15f, hudColor);
-        Place(hudText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-              new Vector2(0f, -hudTopOffset), new Vector2(520f, 24f));
+        var chip = Glass(canvasRt, "RunHud", 8);
+        var root = chip.rectTransform;
+        Place(root, TC, TC, new Vector2(0f, -ChipTop), new Vector2(ChipW, ChipH));
+        hudGroup = root.gameObject.AddComponent<CanvasGroup>();
+        hudGroup.alpha = 0f; hudGroup.blocksRaycasts = false; hudGroup.interactable = false;
+
+        hudText = T(root, string.Empty, 13f, cText, TextAlignmentOptions.Center, false);
+        Stretch(hudText.rectTransform, 16f, 31f, 16f, 10f);
+
+        var track = Box(root, "Bar", cOutline, Color.clear, 3);
+        PlaceA(track.rectTransform, BL, BR, BC, new Vector2(0f, 13f), new Vector2(-32f, 11f));
+        var fill = Box(track.transform, "Fill", cGreen, Color.clear, 2);
+        Stretch(fill.rectTransform, 2f, 2f, 2f, 2f);
+        hudFill = fill.rectTransform;
+        hudFill.anchorMax = new Vector2(0f, 1f);
     }
 
+    // =====================================================
+    // .banner : top 96, 380 wide, 18px gold title, 13px dim subtitle
+    // =====================================================
     void BuildBanner()
     {
-        var root = R("Banner", canvasRt);
-        Place(root, Center, Center, Center, new Vector2(0f, 150f), new Vector2(900f, 140f));
-        bannerGroup = root.gameObject.AddComponent<CanvasGroup>();
-        bannerGroup.alpha = 0f;
-        bannerGroup.blocksRaycasts = false;
-        bannerGroup.interactable = false;
+        var b = Glass(canvasRt, "Banner", 8);
+        bannerRt = b.rectTransform;
+        Place(bannerRt, TC, TC, new Vector2(0f, -BannerTop), new Vector2(BannerW, BannerH));
+        bannerGroup = bannerRt.gameObject.AddComponent<CanvasGroup>();
+        bannerGroup.alpha = 0f; bannerGroup.blocksRaycasts = false; bannerGroup.interactable = false;
 
-        bannerTitle = Txt(root, string.Empty, 46f, stageColor);
-        Place(bannerTitle.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-              Vector2.zero, new Vector2(900f, 60f));
+        bannerTitle = T(bannerRt, string.Empty, 18f, cGold, TextAlignmentOptions.Center, true, 4.4f);
+        Place(bannerTitle.rectTransform, TC, TC, new Vector2(0f, -16f), new Vector2(BannerW - 40f, 26f));
 
-        bannerSub = Txt(root, string.Empty, 18f, new Color(1f, 1f, 1f, 0.9f), TextAlignmentOptions.Top);
-        bannerSub.fontStyle = FontStyles.Normal;
-        Place(bannerSub.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-              new Vector2(0f, -64f), new Vector2(800f, 76f));
+        bannerSub = T(bannerRt, string.Empty, 13f, cTextDim, TextAlignmentOptions.Top, false, 1.5f, 20f);
+        Place(bannerSub.rectTransform, TC, TC, new Vector2(0f, -48f), new Vector2(BannerW - 40f, BannerH - 64f));
     }
 
+    // =====================================================
+    // .end-card : 480 wide, padding 32 28 28
+    // =====================================================
     void BuildEnd()
     {
         var pr = R("EndPanel", canvasRt);
         Stretch(pr);
         var dim = pr.gameObject.AddComponent<Image>();
-        dim.color = new Color(0f, 0f, 0f, 0.82f);
-        dim.raycastTarget = true;   // memblokir klik ke game
+        dim.color = cBackdrop; dim.raycastTarget = true;
         endGroup = pr.gameObject.AddComponent<CanvasGroup>();
         endPanel = pr.gameObject;
 
-        endTitle = Txt(pr, string.Empty, 56f, Color.white);
-        Place(endTitle.rectTransform, Center, Center, Center, new Vector2(0f, 170f), new Vector2(900f, 72f));
+        var card = Glass(pr, "Card", 10);
+        var cr = card.rectTransform;
+        Place(cr, Mid, Mid, Vector2.zero, new Vector2(EndW, EndH));
 
-        endSub = Txt(pr, string.Empty, 17f, new Color(1f, 1f, 1f, 0.8f));
-        endSub.fontStyle = FontStyles.Normal;
-        Place(endSub.rectTransform, Center, Center, Center, new Vector2(0f, 120f), new Vector2(900f, 28f));
+        endTitle = T(cr, string.Empty, 34f, cGreen, TextAlignmentOptions.Center, true, 4.4f);
+        Place(endTitle.rectTransform, TC, TC, new Vector2(0f, -32f), new Vector2(EndW - 56f, 49f));
 
-        endBody = Txt(pr, string.Empty, 20f, Color.white, TextAlignmentOptions.Top);
-        endBody.fontStyle = FontStyles.Normal;
-        Place(endBody.rectTransform, Center, Center, Center, new Vector2(0f, 10f), new Vector2(700f, 170f));
+        endSub = T(cr, string.Empty, 13f, cTextDim, TextAlignmentOptions.Center, false);
+        Place(endSub.rectTransform, TC, TC, new Vector2(0f, -87f), new Vector2(EndW - 56f, 19f));
 
-        var btnImg = Img(pr, "RestartBtn", new Color(0.12f, 0.12f, 0.17f, 1f), true);
-        Place(btnImg.rectTransform, Center, Center, Center, new Vector2(0f, -135f), new Vector2(280f, 58f));
-        var btn = btnImg.gameObject.AddComponent<Button>();
-        btn.targetGraphic = btnImg;
-        btn.navigation = new Navigation { mode = Navigation.Mode.None };
-        var cb = btn.colors;
-        cb.normalColor = new Color(0.12f, 0.12f, 0.17f, 1f);
-        cb.highlightedColor = new Color(0.25f, 0.25f, 0.34f, 1f);
-        cb.pressedColor = new Color(0.32f, 0.32f, 0.42f, 1f);
-        cb.selectedColor = cb.normalColor;
-        cb.fadeDuration = 0.08f;
-        btn.colors = cb;
-        btn.onClick.AddListener(RestartClicked);
-        Txt(btnImg.transform, "Run Baru  [R]", 22f, Color.white);
+        // .well : mt 20, padding 16, white bg .05, border .09, radius 8
+        var well = Box(cr, "Well", W(0.05f), W(0.09f), 8);
+        Place(well.rectTransform, TC, TC, new Vector2(0f, -126f), new Vector2(EndW - 56f, 201f));
+
+        for (int i = 0; i < 6; i++)
+        {
+            bool total = i == 5;
+            float top = total ? 16f + 5f * RowH + 21f : 16f + i * RowH;   // total row: margin 10 + border 1 + padding 10
+
+            var l = T(well.transform, string.Empty, 13f, cText, TextAlignmentOptions.Left, false);
+            Place(l.rectTransform, TL, TL, new Vector2(16f, -top), new Vector2(240f, RowH));
+            var v = T(well.transform, string.Empty, total ? 12f : 13f, total ? cGreen : cGold, TextAlignmentOptions.Right, true);
+            Place(v.rectTransform, TR, TR, new Vector2(-16f, -top), new Vector2(200f, RowH));
+            rowLabel[i] = l; rowValue[i] = v;
+        }
+        // border-top line above the total row
+        var sep = R("Sep", well.transform);
+        PlaceA(sep, TL, TR, TC, new Vector2(0f, -(16f + 5f * RowH + 10f)), new Vector2(-32f, 1f));
+        var si = sep.gameObject.AddComponent<Image>(); si.color = cOutline; si.raycastTarget = false;
+
+        // "New Run" button
+        var btn = Box(cr, "RestartBtn", cAccent, Color.clear, 6);
+        PlaceA(btn.rectTransform, TL, TR, TC, new Vector2(0f, -347f), new Vector2(-56f, 44f));
+        T(btn.transform, "New Run", 14f, cInk, TextAlignmentOptions.Center, true, 3f);
+        Hoverable(btn, Hex(255, 222, 120), Color.clear, 0.98f);
+        Click(btn, RestartClicked);
     }
 
     // =====================================================
-    // event run
+    // run events
     // =====================================================
     void OnStageStarted(Stage_Data s, int index)
     {
         if (s == null) return;
         string sub = s.stageName + "\n" + s.GoalLabel;
         if (!string.IsNullOrEmpty(s.description)) sub += "\n" + s.description;
-        ShowBanner("STAGE " + (index + 1) + " / " + run.StageCount, sub, stageColor);
+        ShowBanner("STAGE " + (index + 1) + " / " + run.StageCount, sub, cGold);
     }
 
     void OnStageCleared(Stage_Data s, int index)
     {
-        // Stage terakhir langsung ke layar akhir, banner tidak perlu.
         if (run.StageCount > 0 && index >= run.StageCount - 1) return;
-        ShowBanner("STAGE CLEAR", "Bersiap ke stage berikutnya...", clearColor);
+        ShowBanner("STAGE CLEAR", "Get ready for the next stage...", cGreen);
     }
 
     void OnRunEnded(Run_State result)
@@ -247,19 +213,21 @@ public class Run_UI : MonoBehaviour
 
         bool won = result == Run_State.Won;
         endTitle.text = won ? "VICTORY" : "GAME OVER";
-        endTitle.color = won ? winColor : loseColor;
-        endSub.text = won ? "Kamu bertahan melewati semua stage." : "Kamu tidak selamat.";
+        endTitle.color = won ? cGreen : cRed;
+        endSub.text = won ? "You survived all stages." : "You did not survive.";
 
         var t = TimeSpan.FromSeconds(run.RunTime);
-        endBody.text =
-            "Stage dicapai:  " + run.StageReached + " / " + run.StageCount + "\n" +
-            "Zombie dikalahkan:  " + run.TotalKills + "\n" +
-            "Level:  " + run.Level + "\n" +
-            "Waktu:  " + ((int)t.TotalMinutes).ToString("00") + ":" + t.Seconds.ToString("00") + "\n" +
-            "Seed:  " + run.Seed + "\n\n" +
-            "<size=85%><alpha=#BB>Rekor stage: " + Run_Manager.BestStage + " / " + run.StageCount +
-            (run.IsNewBest ? "  (baru!)" : string.Empty) +
-            "   |   Total menang: " + Run_Manager.Wins + "</size>";
+        string[] labels = { "Stage reached", "Zombies defeated", "Level", "Time", "Seed", "Stage record / Total wins" };
+        string[] values =
+        {
+            run.StageReached + " / " + run.StageCount,
+            run.TotalKills.ToString(),
+            run.Level.ToString(),
+            ((int)t.TotalMinutes).ToString("00") + ":" + t.Seconds.ToString("00"),
+            run.Seed.ToString(),
+            Run_Manager.BestStage + " / " + run.StageCount + " · " + Run_Manager.Wins + "×" + (run.IsNewBest ? "  NEW" : string.Empty)
+        };
+        for (int i = 0; i < 6; i++) { rowLabel[i].text = labels[i]; rowValue[i].text = values[i]; }
 
         endPanel.SetActive(true);
         endGroup.alpha = 0f;
@@ -291,33 +259,52 @@ public class Run_UI : MonoBehaviour
 #endif
     }
 
+    float GoalRatio()
+    {
+        if (run == null || run.Current == null) return 0f;
+        var s = run.Current;
+        if (s.goal == Stage_Goal.SurviveTime)
+            return s.surviveSeconds > 0f ? Mathf.Clamp01(run.StageTime / s.surviveSeconds) : 0f;
+        return s.killTarget > 0 ? Mathf.Clamp01((float)run.StageKills / s.killTarget) : 0f;
+    }
+
     // =====================================================
     void Update()
     {
         float dt = Time.unscaledDeltaTime;
+        bool otherOpen = Menu_UI.IsOpen || (expUi != null && expUi.IsOpen);
 
-        // HUD (diperbarui 5x per detik supaya tidak membuat string tiap frame)
-        hudTimer -= dt;
-        if (hudTimer <= 0f && run != null && hudText != null)
+        if (hudGroup != null)
         {
-            hudTimer = 0.2f;
-            hudText.text = run.Ended || run.Current == null
-                ? string.Empty
-                : "STAGE " + (run.StageIndex + 1) + " / " + run.StageCount + "   |   " + run.GoalText;
+            bool show = run != null && !run.Ended && run.Current != null && !otherOpen && !endOpen;
+            hudGroup.alpha = Mathf.MoveTowards(hudGroup.alpha, show ? 1f : 0f, dt * 6f);
+
+            hudTimer -= dt;
+            if (hudTimer <= 0f && run != null && hudText != null)
+            {
+                hudTimer = 0.2f;
+                hudText.text = run.Ended || run.Current == null
+                    ? string.Empty
+                    : "<size=12><color=#ffde6e><b>STAGE " + (run.StageIndex + 1) + " / " + run.StageCount + "</b></color></size>  —  " + run.GoalText;
+            }
+
+            if (hudFill != null) hudFill.anchorMax = new Vector2(GoalRatio(), 1f);   // width transition .2s linear
         }
 
-        // banner: fade in 0.25 detik, tahan, fade out 0.5 detik terakhir
+        // banner: fade + 8px slide over .22s
         if (bannerTimer > 0f)
         {
-            bannerTimer -= dt;
+            if (!otherOpen) bannerTimer -= dt;
             float elapsed = bannerTime - bannerTimer;
-            bannerGroup.alpha = Mathf.Min(Mathf.Clamp01(elapsed / 0.25f), Mathf.Clamp01(bannerTimer / 0.5f));
+            float a = Mathf.Min(Mathf.Clamp01(elapsed / 0.22f), Mathf.Clamp01(bannerTimer / 0.22f));
+            bannerGroup.alpha = otherOpen ? 0f : a;
+            float slide = (1f - Mathf.Clamp01(elapsed / 0.22f)) * 8f;
+            bannerRt.anchoredPosition = new Vector2(0f, -BannerTop + slide);
         }
         else if (bannerGroup.alpha > 0f) bannerGroup.alpha = 0f;
 
-        // layar akhir
         if (!endOpen) return;
-        endGroup.alpha = Mathf.Clamp01((Time.unscaledTime - endOpenTime) / 0.3f);
+        endGroup.alpha = Mathf.Clamp01((Time.unscaledTime - endOpenTime) / 0.18f);
         if (Time.unscaledTime - endOpenTime >= inputLockTime && RestartKey()) RestartClicked();
     }
 }

@@ -1,301 +1,175 @@
-// ============================================================
-// Menu_UI.cs  -  Versi Unity (uGUI + TextMeshPro) dari UI "Gen-Z Phone Glass"
-// Tampilan UI + hati (health) yang terhubung ke Player_Health
-// + bar hunger (Player_Hunger) + bar thirst (Player_Thirst)
-// + tab Backpack bergaya tas: grid slot dari Player_Inventory (Food dan Drink jadi satu),
-//   pilih item untuk melihat detail + tombol Consume (Player) dan Feed Monkey (Monkey)
-// + quickbar Food (X) dan Drink (V) yang menampilkan icon + jumlah item
-// + efek pickup item dari crate (bounce, diam, meluncur ke icon Backpack) + SFX pickup
-// + tab Upgrade: daftar upgrade yang dipilih tiap naik level (dari Upgrade_Manager)
-// + halaman Options (volume Master / Music / SFX) yang terhubung ke Audio_Manager.
-//
-// CARA PAKAI
-// 1. Import TMP Essentials (Window > TextMeshPro > Import TMP Essential Resources).
-// 2. Buat GameObject kosong di scene, tambahkan script ini.
-// 3. Isi sprite di Inspector (semua opsional; kosong = huruf pertama / kotak polos).
-//    - Rounded Sprite : sprite kotak bersudut bulat (Sprite Editor > atur Border = 9-slice).
-// 4. Drag object Player (yang punya Player_Health, Player_Hunger, Player_Thirst, Player_Inventory)
-//    ke field masing-masing. Kalau dikosongkan, script mencari otomatis lewat FindFirstObjectByType.
-//    Upgrade Manager juga dicari otomatis kalau kosong.
-// 5. Pastikan ada Audio_Manager di scene (untuk halaman Options > volume dan SFX pickup).
-// 6. Tekan Play. Menu dibuka lewat klik tombol di top bar (Backpack / Upgrade / Menu).
-//    Satu-satunya shortcut keyboard di script ini: TIDAK ADA.
-//    Shortcut item: X (makan cepat) dan V (minum cepat), ditangani oleh Player_Inventory.
-//    Volume: tombol Menu > tile "Options".
-// 7. SFX pickup: isi "Pickup Sfx" di header "SFX Pickup". Bunyi diputar saat ikon item
-//    tiba di Backpack (lewat Audio_Manager, jadi ikut slider volume SFX).
-// ============================================================
 using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
-using UnityEngine.EventSystems;
-using UnityEngine.Serialization;
 using UnityEngine.UI;
-#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
-using UnityEngine.InputSystem.UI;
-#endif
+using static UI_Style;
 
 [System.Serializable]
 public class ItemEntry
 {
     public string name = "Item";
-    [TextArea] public string desc = "Deskripsi item.";
+    [TextArea] public string desc = "Item description.";
     public Sprite icon;
     public Color color = new Color(1f, 0.62f, 0.27f);
     public string stats = "Damage 5  |  Range 60";
-    [Tooltip("Tidak dipakai lagi sejak Shop dihapus (dibiarkan supaya data lama tidak rusak).")]
     public int price = 100;
 }
 
+/// <summary>
+/// Top-right / bottom-right HUD + Backpack / Upgrade / Menu modal.
+/// Styled to match the HTML "Game UI" (1200x675 canvas, Fredoka font, wooden panels).
+/// Requires UI_Style.cs.
+/// All three modal tabs share the same fixed window size (UI_Style.MainModalSize).
+/// </summary>
 public class Menu_UI : MonoBehaviour
 {
-    [Header("Umum")]
-    public TMP_FontAsset font;           // opsional (mis. Fredoka One)
-    public Sprite roundedSprite;         // sprite 9-slice bersudut bulat (opsional)
-    [Range(0.5f, 3f)] public float uiScale = 1.6f; // besar UI (1 = kecil, 1.6 = pas untuk PC, 2 = besar)
+    [Header("General — assign Fredoka TMP asset")]
+    public TMP_FontAsset font;
+    [Range(0.5f, 3f)] public float uiScale = 1.6f;
 
-    [Header("Health Player")]
-    [Tooltip("Drag object Player. Kosong = dicari otomatis.")]
+    [Header("Player Health")]
     public Player_Health playerHealth;
 
     [Header("Inventory & Hunger")]
-    [Tooltip("Kosong = dicari otomatis.")]
     public Player_Inventory inventory;
-    [Tooltip("Kosong = dicari otomatis.")]
     public Player_Hunger hunger;
-    [Tooltip("Kosong = dicari otomatis.")]
     public Player_Thirst thirst;
 
     [Header("Upgrade")]
-    [Tooltip("Sumber daftar upgrade untuk tab Upgrade. Kosong = dicari otomatis.")]
     public Upgrade_Manager upgradeManager;
 
-    [Header("Icon HUD")]
+    [Header("Consume Hotkeys")]
+    public bool handleConsumeHotkeys = true;
+
+    [Header("HUD Icons")]
     public Sprite iconBackpack;
-    [Tooltip("Icon tombol Upgrade (dulu bernama Icon Skills; nilai lama ikut terbawa).")]
-    [FormerlySerializedAs("iconSkills")]
-    public Sprite iconUpgrade;
-    public Sprite iconMenu;
-    public Sprite iconAvatar;
-    public Sprite iconHeartFull;
-    public Sprite iconHeartEmpty;
-    public Sprite iconCamLock;
-    public Sprite iconAutoOrbit;
+    [UnityEngine.Serialization.FormerlySerializedAs("iconSkills")] public Sprite iconUpgrade;
+    public Sprite iconMenu, iconAvatar, iconCamLock, iconAutoOrbit;
 
-    [Header("Icon Quickbar")]
-    public Sprite iconSlotAccessory;
-    public Sprite iconSlotWeapon;
-    public Sprite iconSlotFood;
-    public Sprite iconSlotDrink;
-    public Sprite iconSlotCombo;
+    [Header("Quickbar Icons")]
+    public Sprite iconSlotAccessory, iconSlotWeapon, iconSlotFood, iconSlotDrink, iconSlotCombo;
 
-    [Header("Icon Halaman Menu")]
-    public Sprite iconEncyclopedia;
-    public Sprite iconEnemy;
-    public Sprite iconLeaderboard;
-    public Sprite iconMap;
-    public Sprite iconMedals;
-    public Sprite iconOptions;
+    [Header("Stat Bar Icons (optional — colored fallback if empty)")]
+    public Sprite iconHealth;
+    public Sprite iconHunger;
+    public Sprite iconThirst;
+    [Min(8f)] public float statIconSize = 16f;
+    [Min(0f)] public float statIconGap = 6f;
+    
+    [Header("Stat Bar Icons X-Offset (Manual Adjust)")]
+    [Tooltip("Geser ikon Health secara horizontal (+ = kanan, - = kiri)")]
+    public float statIconOffsetHealth = 0f;
+    [Tooltip("Geser ikon Hunger secara horizontal (+ = kanan, - = kiri)")]
+    public float statIconOffsetHunger = 0f;
+    [Tooltip("Geser ikon Thirst secara horizontal (+ = kanan, - = kiri)")]
+    public float statIconOffsetThirst = 0f;
 
-    [Header("Efek Pickup Item (fase meluncur ke Backpack)")]
-    [Tooltip("Pengaturan ikon saat keluar dari crate ada di Crate_Loot > Drop Fx.")]
+    [Header("Stat Bar Layout")]
+    [Tooltip("Jarak vertikal antar stat bar. Perkecil untuk mendekatkan bar, perbesar jika ikon bertumpuk.")]
+    public float statBarSpacing = 6f; 
+
+    [Header("Menu Page Icons")]
+    public Sprite iconEncyclopedia, iconEnemy, iconLeaderboard, iconMap, iconMedals, iconOptions;
+
+    [Header("Item Pickup Effect")]
     [Min(0.1f)] public float pickupFlyTime = 0.5f;
-    [Tooltip("Tinggi lengkungan saat meluncur (px canvas).")]
     public float pickupArcHeight = 30f;
-    [Tooltip("Skala ikon saat tiba di Backpack (1 = tidak mengecil).")]
     [Range(0.2f, 1f)] public float pickupEndScale = 0.6f;
-    [Tooltip("Seberapa besar ikon Backpack membesar saat item tiba.")]
     [Range(1.1f, 2f)] public float backpackPunchScale = 1.5f;
 
-    [Header("SFX Pickup")]
-    [Tooltip("Bunyi saat ikon item tiba di Backpack. Kosong = tanpa suara. Diputar lewat Audio_Manager (ikut slider SFX).")]
+    [Header("Pickup SFX")]
     public AudioClip pickupSfx;
     [Range(0f, 1f)] public float pickupSfxVolume = 1f;
-    [Tooltip("Pitch dasar bunyi pickup.")]
     [Range(0.5f, 2f)] public float pickupSfxPitch = 1f;
-    [Tooltip("Variasi pitch acak (+/-) supaya tidak monoton saat banyak item masuk berurutan. 0 = tanpa variasi.")]
     [Range(0f, 0.3f)] public float pickupSfxPitchRandom = 0.06f;
 
     [Header("Feed Monkey")]
-    [Tooltip("Tutup menu setelah Feed Monkey, supaya animasi ikon dari player ke monyet terlihat (modal menutupi layar).")]
     public bool closeMenuOnFeed = true;
 
-    [Header("Data contoh (tampilan saja)")]
-    [Tooltip("Hanya dipakai angka 'Kamu' di Leaderboard contoh.")]
+    [Header("Sample Data")]
     public int coins = 1250;
-    [Tooltip("Dipakai hanya kalau Player_Health tidak ditemukan. Kalau terhubung, nilai ini ditimpa otomatis.")]
-    [Range(0, 5)] public int heartsFull = 5;
-    // ---------- warna ----------
-    static Color RGB(int r, int g, int b, float a = 1f) { return new Color(r / 255f, g / 255f, b / 255f, a); }
-    static readonly Color cText = RGB(255, 250, 242), cMuted = RGB(185, 196, 217), cGold = RGB(255, 210, 63),
-        cCoral = RGB(255, 92, 124), cLilac = RGB(179, 140, 255), cMint = RGB(70, 224, 160),
-        cInk = RGB(30, 58, 95), cInkMuted = RGB(85, 120, 160), cGlass = RGB(28, 28, 50, 0.93f),
-        cPurple = RGB(132, 102, 255);
-    static readonly Color[] slotColors = { RGB(242, 121, 47), RGB(47, 143, 234), RGB(26, 185, 128), RGB(40, 160, 220) };
-    // palet tab Backpack (kulit / kanvas)
-    static readonly Color cPhone = RGB(228, 241, 255), cCanvas = RGB(222, 196, 154),
-        cLeather = RGB(92, 58, 34), cLeatherMuted = RGB(130, 96, 64), cPouch = RGB(150, 108, 70),
-        cPocketFull = RGB(176, 128, 84), cPocketEmpty = RGB(118, 82, 52, 0.75f), cParchment = RGB(252, 243, 224);
-    static readonly Color cHungerBar = RGB(255, 159, 69), cThirstBar = RGB(70, 170, 255);
 
-    // ---------- state tampilan ----------
-    const int HeartCount = 5;
-    const float QuickbarW = 328f;        // 5 slot (ACC, Weapon, Food, Drink, Combo) + pembatas
+    // ---------- sizes (from CSS) ----------
+    const float StatBarW = 182f, StatBarH = 14.4f, StatBase = 96f;
+    const float QuickW = 250f, QuickH = 70f;
+    const float TopH = 58f;            // modal header height
+    const float BodyPad = 14f;
+    const int BagCols = 4;
+
+    // content width inside the uniform modal window (440 - 28 = 412)
+    static float BodyW { get { return MainModalSize.x - BodyPad * 2f; } }
+
     enum Tab { Backpack, Upgrade, Menu }
     Tab tab = Tab.Backpack;
-    int selectedSlot = -1;               // slot Backpack yang dipilih (indeks Player_Inventory.slots)
+    int selectedSlot = -1;
     string menuPage = null;
 
-    /// <summary>True kalau modal HP sedang terbuka (dipakai Crate_Interaction dan Player_Inventory).</summary>
     public static bool IsOpen { get; private set; }
-
-    /// <summary>Instance aktif (dipakai Crate_Loot untuk memicu efek pickup).</summary>
     public static Menu_UI Instance { get; private set; }
+    public float StatBarWidth { get { return StatBarW; } }
+    public float StatusStackTop { get { return StatBase + 3f * StatBarH + 2f * statBarSpacing; } }
 
-    RectTransform canvasRt, modal, content, scrollRt;
-    Image phoneImg;
-    TextMeshProUGUI timeText;
-    readonly List<Image> tabImgs = new List<Image>();
-    readonly List<TextMeshProUGUI> tabTxts = new List<TextMeshProUGUI>();
-    readonly List<RectTransform> bobbers = new List<RectTransform>();
-    readonly List<Image> heartImgs = new List<Image>();
+    RectTransform canvasRt, modal, winRt, content;
+    CanvasGroup modalGroup;
+    readonly List<UITabButton> tabButtons = new List<UITabButton>();
 
-    // ---------- backpack + quickbar consumable ----------
     RectTransform backpackBtn, backpackIcon;
     float punchStart = -10f;
+    
+    Sprite barGradientSprite;
 
-    class QuickSlotView
-    {
-        public GameObject baseVisual;    // icon / huruf bawaan slot
-        public Image itemIcon;           // icon item dari inventory
-        public TextMeshProUGUI count;
-    }
+    class QuickSlotView { public GameObject baseVisual; public Image itemIcon; public TextMeshProUGUI count; }
     QuickSlotView foodSlot, drinkSlot;
 
-    // ---------- koneksi health ----------
-    UnityAction<int, int> healthListener;
+    UnityAction<int, int> healthListener, hungerListener, thirstListener;
     UnityAction deathListener;
-    bool playerDead = false;
-
-    // ---------- koneksi hunger & inventory ----------
-    RectTransform hungerFill, thirstFill;
-    TextMeshProUGUI hungerText, thirstText;
-    UnityAction<int, int> hungerListener, thirstListener;
     System.Action inventoryListener;
-
-    // ---------- koneksi upgrade ----------
     System.Action<Upgrade_Data, int> upgradeListener;
 
-    // =====================================================
-    // HELPER
-    // =====================================================
-    RectTransform R(string n, Transform p)
-    {
-        var go = new GameObject(n, typeof(RectTransform));
-        go.transform.SetParent(p, false);
-        return go.GetComponent<RectTransform>();
-    }
-    void Place(RectTransform r, Vector2 anchor, Vector2 pivot, Vector2 pos, Vector2 size)
-    {
-        r.anchorMin = r.anchorMax = anchor; r.pivot = pivot; r.anchoredPosition = pos; r.sizeDelta = size;
-    }
-    void Stretch(RectTransform r, float l = 0, float b = 0, float rt = 0, float t = 0)
-    {
-        r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one; r.pivot = new Vector2(.5f, .5f);
-        r.offsetMin = new Vector2(l, b); r.offsetMax = new Vector2(-rt, -t);
-    }
-    Image P(Transform parent, string n, Color c, float shadow = 0f)
-    {
-        var r = R(n, parent);
-        var img = r.gameObject.AddComponent<Image>();
-        img.color = c;
-        if (roundedSprite != null) { img.sprite = roundedSprite; img.type = Image.Type.Sliced; }
-        if (shadow > 0f)
-        {
-            var s = r.gameObject.AddComponent<Shadow>();
-            s.effectDistance = new Vector2(0, -shadow);
-            s.effectColor = new Color(0, 0, 0, .45f);
-        }
-        return img;
-    }
-    TextMeshProUGUI T(Transform parent, string s, float size, Color c, TextAlignmentOptions a = TextAlignmentOptions.Center)
-    {
-        var r = R("Text", parent); Stretch(r);
-        var t = r.gameObject.AddComponent<TextMeshProUGUI>();
-        t.text = s; t.fontSize = size; t.color = c; t.alignment = a; t.raycastTarget = false;
-        t.richText = true; t.fontStyle = FontStyles.Bold; t.overflowMode = TextOverflowModes.Ellipsis;
-        if (font != null) t.font = font;
-        return t;
-    }
-    void Ico(Transform parent, Sprite s, string letter, float pad, float letterSize = 20)
-    {
-        if (s != null)
-        {
-            var r = R("Icon", parent); Stretch(r, pad, pad, pad, pad);
-            var i = r.gameObject.AddComponent<Image>();
-            i.sprite = s; i.preserveAspect = true; i.raycastTarget = false;
-        }
-        else T(parent, letter, letterSize, Color.white);
-    }
-    Button B(Image img, UnityAction a)
-    {
-        var b = img.gameObject.AddComponent<Button>();
-        b.targetGraphic = img;
-        if (a != null) b.onClick.AddListener(a);
-        return b;
-    }
-    HorizontalLayoutGroup HL(GameObject go, float spacing, int l, int r, int t, int b, TextAnchor a)
+    bool playerDead = false;
+    RectTransform hpFill, hungerFill, thirstFill;
+
+    // ---------- local helpers ----------
+    TextMeshProUGUI T(Transform p, string s, float size, Color c,
+                      TextAlignmentOptions a = TextAlignmentOptions.Center, bool bold = true,
+                      float spacing = 1.5f, float line = 0f)
+    { return Txt(p, font, s, size, c, a, bold, spacing, line); }
+
+    HorizontalLayoutGroup HL(GameObject go, float spacing, int pad, TextAnchor a = TextAnchor.MiddleCenter)
     {
         var h = go.AddComponent<HorizontalLayoutGroup>();
-        h.spacing = spacing; h.padding = new RectOffset(l, r, t, b); h.childAlignment = a;
+        h.spacing = spacing; h.padding = new RectOffset(pad, pad, pad, pad); h.childAlignment = a;
         h.childControlWidth = h.childControlHeight = false;
         h.childForceExpandWidth = h.childForceExpandHeight = false;
         return h;
     }
-    RectTransform Box(Transform parent, string n, float w, float h)
+
+    Image Ico(Transform parent, Sprite s, string letter, float pad, float letterSize, Color c)
     {
-        var r = R(n, parent); r.sizeDelta = new Vector2(w, h); return r;
+        if (s != null)
+        {
+            if (s.texture != null) s.texture.filterMode = FilterMode.Point;
+            var r = R("Icon", parent); Stretch(r, pad, pad, pad, pad);
+            var i = r.gameObject.AddComponent<Image>();
+            i.sprite = s; i.preserveAspect = true; i.raycastTarget = false;
+            return i;
+        }
+        if (!string.IsNullOrEmpty(letter))
+            T(parent, letter, letterSize, c);
+        return null;
     }
 
-    // =====================================================
-    // BUILD
-    // =====================================================
-    void Awake()
-    {
-        Instance = this;
-    }
+    void Awake() { Instance = this; }
 
     void Start()
     {
-        var cgo = new GameObject("AFICanvas");
-        cgo.transform.SetParent(transform, false);
-        var canvas = cgo.AddComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        var cs = cgo.AddComponent<CanvasScaler>();
-        cs.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        cs.referenceResolution = new Vector2(1920f / uiScale, 1080f / uiScale);
-        cs.matchWidthOrHeight = 1f; // ikut tinggi layar, supaya modal tidak terpotong
-        cgo.AddComponent<GraphicRaycaster>();
-        canvasRt = cgo.GetComponent<RectTransform>();
-
-        if (FindFirstObjectByType<EventSystem>() == null)
-        {
-            var es = new GameObject("EventSystem", typeof(EventSystem));
-#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
-            es.AddComponent<InputSystemUIInputModule>();
-#else
-            es.AddComponent<StandaloneInputModule>();
-#endif
-        }
-
+        BuildCanvas();
         BuildTopBar();
         BuildBottomRight();
         BuildModal();
         modal.gameObject.SetActive(false);
-
-        // Hati dan hunger bar sudah dibuat di BuildBottomRight, baru sekarang aman terhubung.
         ConnectHealth();
         ConnectSurvival();
         ConnectUpgrades();
@@ -305,72 +179,45 @@ public class Menu_UI : MonoBehaviour
     {
         if (Instance == this) Instance = null;
         IsOpen = false;
-        DisconnectHealth();
-        DisconnectSurvival();
-        DisconnectUpgrades();
+        DisconnectHealth(); DisconnectSurvival(); DisconnectUpgrades();
+    }
+
+    void BuildCanvas()
+    {
+        canvasRt = MakeCanvas(transform, "MenuCanvas", 40, uiScale);
     }
 
     // =====================================================
-    // KONEKSI KE Player_Health
+    // data connections
     // =====================================================
     void ConnectHealth()
     {
-        if (playerHealth == null)
-            playerHealth = FindFirstObjectByType<Player_Health>();
-
-        if (playerHealth == null)
-        {
-            Debug.LogWarning("[Menu_UI] Player_Health tidak ditemukan. Hati memakai nilai 'heartsFull' dari Inspector.");
-            return;
-        }
-
+        if (playerHealth == null) playerHealth = FindFirstObjectByType<Player_Health>();
+        if (playerHealth == null) { Debug.LogWarning("[Menu_UI] Player_Health not found."); return; }
         healthListener = OnHealthChanged;
         deathListener = OnPlayerDied;
         playerHealth.onHealthChanged.AddListener(healthListener);
         playerHealth.onDied.AddListener(deathListener);
-
-        // Sinkronkan manual: event pertama dari Player_Health.Start() bisa terlewat
-        // karena urutan Start() antar script tidak pasti.
         playerDead = playerHealth.IsDead;
         OnHealthChanged(playerHealth.CurrentHealth, playerHealth.maxHealth);
     }
-
     void DisconnectHealth()
     {
         if (playerHealth == null) return;
         if (healthListener != null) playerHealth.onHealthChanged.RemoveListener(healthListener);
         if (deathListener != null) playerHealth.onDied.RemoveListener(deathListener);
-        healthListener = null;
-        deathListener = null;
     }
-
     void OnHealthChanged(int current, int max)
     {
-        if (max <= 0) { heartsFull = 0; RefreshHearts(); return; }
-
-        // 5 hati mewakili maxHealth. Selama masih hidup, minimal 1 hati tetap terisi.
-        int full = Mathf.CeilToInt((float)current / max * HeartCount);
-        full = Mathf.Clamp(full, 0, HeartCount);
-        if (current > 0 && full < 1) full = 1;
-        if (current <= 0) full = 0;
-
-        heartsFull = full;
-        RefreshHearts();
-        RefreshQuickSlots(); // CanUse() bergantung pada HP
+        SetFill(hpFill, max > 0 ? Mathf.Clamp01((float)current / max) : 0f);
+        RefreshQuickSlots();
     }
-
     void OnPlayerDied()
     {
-        playerDead = true;
-        heartsFull = 0;
-        RefreshHearts();
-        // Tutup modal supaya tidak menghalangi layar saat mati (opsional).
+        playerDead = true; SetFill(hpFill, 0f);
         if (modal != null && modal.gameObject.activeSelf) CloseModal();
     }
 
-    // =====================================================
-    // KONEKSI KE Player_Hunger + Player_Thirst + Player_Inventory
-    // =====================================================
     void ConnectSurvival()
     {
         if (hunger == null) hunger = FindFirstObjectByType<Player_Hunger>();
@@ -383,230 +230,214 @@ public class Menu_UI : MonoBehaviour
             hunger.onHungerChanged.AddListener(hungerListener);
             OnHungerChanged(hunger.CurrentHungerInt, hunger.maxHunger);
         }
-        else
-        {
-            Debug.LogWarning("[Menu_UI] Player_Hunger tidak ditemukan. Hunger bar tidak aktif.");
-        }
-
         if (thirst != null)
         {
             thirstListener = OnThirstChanged;
             thirst.onThirstChanged.AddListener(thirstListener);
             OnThirstChanged(thirst.CurrentThirstInt, thirst.maxThirst);
         }
-        else
-        {
-            Debug.LogWarning("[Menu_UI] Player_Thirst tidak ditemukan. Thirst bar tidak aktif.");
-        }
-
         if (inventory != null)
         {
             inventoryListener = OnInventoryChanged;
             inventory.Changed += inventoryListener;
         }
-        else
-        {
-            Debug.LogWarning("[Menu_UI] Player_Inventory tidak ditemukan. Backpack > Food memakai data contoh.");
-        }
-
         RefreshQuickSlots();
     }
-
     void DisconnectSurvival()
     {
         if (hunger != null && hungerListener != null) hunger.onHungerChanged.RemoveListener(hungerListener);
         if (thirst != null && thirstListener != null) thirst.onThirstChanged.RemoveListener(thirstListener);
         if (inventory != null && inventoryListener != null) inventory.Changed -= inventoryListener;
-        hungerListener = null;
-        thirstListener = null;
-        inventoryListener = null;
     }
-
-    void OnHungerChanged(int current, int max)
+    void OnHungerChanged(int cur, int max)
     {
         if (hungerFill == null) return;
-        float r = max > 0 ? Mathf.Clamp01((float)current / max) : 0f;
-        hungerFill.anchorMax = new Vector2(r, 1f);
-        if (hungerText != null) hungerText.text = "Hunger " + current;
-        RefreshQuickSlots(); // CanUse() bergantung pada hunger penuh atau tidak
+        SetFill(hungerFill, max > 0 ? (float)cur / max : 0f);
+        RefreshQuickSlots();
     }
-
-    void OnThirstChanged(int current, int max)
+    void OnThirstChanged(int cur, int max)
     {
         if (thirstFill == null) return;
-        float r = max > 0 ? Mathf.Clamp01((float)current / max) : 0f;
-        thirstFill.anchorMax = new Vector2(r, 1f);
-        if (thirstText != null) thirstText.text = "Thirst " + current;
-        RefreshQuickSlots(); // CanUse() bergantung pada thirst penuh atau tidak
+        SetFill(thirstFill, max > 0 ? (float)cur / max : 0f);
+        RefreshQuickSlots();
     }
-
     void OnInventoryChanged()
     {
         RefreshQuickSlots();
-        // Segarkan isi Backpack kalau modal sedang terbuka
         if (modal != null && modal.gameObject.activeSelf) Refresh();
     }
 
-    // =====================================================
-    // KONEKSI KE Upgrade_Manager
-    // =====================================================
     void ConnectUpgrades()
     {
         if (upgradeManager == null) upgradeManager = FindFirstObjectByType<Upgrade_Manager>();
-
-        if (upgradeManager == null)
-        {
-            Debug.LogWarning("[Menu_UI] Upgrade_Manager tidak ditemukan. Tab Upgrade akan kosong.");
-            return;
-        }
-
+        if (upgradeManager == null) return;
         upgradeListener = OnUpgradeApplied;
         upgradeManager.Applied += upgradeListener;
     }
-
     void DisconnectUpgrades()
     {
         if (upgradeManager != null && upgradeListener != null) upgradeManager.Applied -= upgradeListener;
-        upgradeListener = null;
     }
-
     void OnUpgradeApplied(Upgrade_Data d, int stack)
     {
-        // Segarkan tab Upgrade kalau sedang terbuka
         if (modal != null && modal.gameObject.activeSelf && tab == Tab.Upgrade) Refresh();
     }
 
-    // Dua bar status di atas hati: Hunger (y=136) dan Thirst (y=164).
-    void BuildStatBars()
+    void SetFill(RectTransform fill, float ratio)
     {
-        hungerFill = BuildStatBar("HungerBar", "Hunger", cHungerBar, 136, out hungerText);
-        thirstFill = BuildStatBar("ThirstBar", "Thirst", cThirstBar, 164, out thirstText);
+        if (fill == null) return;
+        fill.anchorMax = new Vector2(Mathf.Clamp01(ratio), 1f);
     }
 
-    // Satu bar status. Mengembalikan RectTransform isian; lebarnya diatur lewat anchorMax.x (0..1).
-    RectTransform BuildStatBar(string objName, string label, Color fillColor, float y, out TextMeshProUGUI text)
-    {
-        var bar = P(canvasRt, objName, cGlass, 3);
-        Place(bar.rectTransform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-16, y), new Vector2(188, 22));
-
-        var fillArea = R("FillArea", bar.transform);
-        Stretch(fillArea, 3, 3, 3, 3);
-        var fill = P(fillArea, "Fill", fillColor);
-        var rt = fill.rectTransform;
-        rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
-        rt.offsetMin = rt.offsetMax = Vector2.zero;
-
-        text = T(bar.transform, label, 11, cText);
-        return rt;
-    }
-
-    // ---------- TOPBAR ----------
+    // =====================================================
+    // Top bar (B / U / M)
+    // =====================================================
     void BuildTopBar()
     {
-        var bar = P(canvasRt, "TopBar", cGlass, 4);
-        Place(bar.rectTransform, Vector2.one, Vector2.one, new Vector2(-16, -24), new Vector2(246, 64));
-        HL(bar.gameObject, 4, 12, 10, 4, 4, TextAnchor.MiddleCenter);
+        var bar = Glass(canvasRt, "TopBar", 8).rectTransform;
+        // Avatar dihilangkan, lebar bar disesuaikan agar pas untuk 3 tombol
+        Place(bar, TR, TR, new Vector2(-16f, -16f), new Vector2(164f, 58f));
+        HL(bar.gameObject, 8, 8);
 
-        AddHud(bar.transform, iconBackpack, "B", Tab.Backpack);
-        AddHud(bar.transform, iconUpgrade, "U", Tab.Upgrade);
-        AddHud(bar.transform, iconMenu, "M", Tab.Menu);
-
-        var av = P(bar.transform, "Avatar", cCoral, 4);
-        av.rectTransform.sizeDelta = new Vector2(44, 44);
-        Ico(av.transform, iconAvatar, "P", 3);
-        B(av, null);
+        AddHud(bar, iconBackpack, "B", Tab.Backpack);
+        AddHud(bar, iconUpgrade, "U", Tab.Upgrade);
+        AddHud(bar, iconMenu, "M", Tab.Menu);
     }
+
     void AddHud(Transform parent, Sprite s, string letter, Tab target)
     {
-        var holder = P(parent, target + "Button", new Color(1, 1, 1, 0.001f));
-        holder.rectTransform.sizeDelta = new Vector2(56, 56);
-        var icon = R("Ico", holder.transform); Stretch(icon);
-        bobbers.Add(icon);
-        if (target == Tab.Backpack) { backpackBtn = holder.rectTransform; backpackIcon = icon; }
-        if (s != null)
-        {
-            var i = icon.gameObject.AddComponent<Image>();
-            i.sprite = s; i.preserveAspect = true; i.raycastTarget = false;
-        }
-        else
-        {
-            var fb = P(icon, "Fallback", cPurple, 3);
-            Stretch(fb.rectTransform, 6, 6, 6, 6);
-            T(fb.transform, letter, 22, Color.white);
-        }
-        B(holder, () => OpenModal(target));
+        var b = Box(parent, target + "Btn", W(0.06f), W(0.10f), 6);
+        b.rectTransform.sizeDelta = new Vector2(44f, 44f); 
+        var icon = R("Ico", b.transform); Stretch(icon);
+        if (target == Tab.Backpack) { backpackBtn = b.rectTransform; backpackIcon = icon; }
+        
+        Ico(icon, s, letter, 4f, 20f, cText);
+        
+        Hoverable(b, W(0.12f), W(0.20f), 0.95f);
+        Click(b, () => OpenModal(target));
     }
 
-    // ---------- KANAN BAWAH ----------
+    // =====================================================
+    // Quickbar + cam toggles + stat bars
+    // =====================================================
     void BuildBottomRight()
     {
-        // hati
-        var hearts = R("Hearts", canvasRt);
-        Place(hearts, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-16, 98), new Vector2(188, 32));
-        HL(hearts.gameObject, 7, 0, 0, 0, 0, TextAnchor.MiddleRight);
-        for (int i = 0; i < HeartCount; i++)
-        {
-            var h = R("Heart" + i, hearts); h.sizeDelta = new Vector2(32, 32);
-            var img = h.gameObject.AddComponent<Image>(); img.preserveAspect = true;
-            heartImgs.Add(img);
-        }
-        RefreshHearts();
+        // Inisialisasi tekstur gradient untuk ujung bar
+        barGradientSprite = CreateRightEdgeGradient();
 
-        // hunger + thirst bar (di atas hati)
         BuildStatBars();
 
-        // quickbar (label tombol hanya tampil di slot item: Food = X, Drink = V)
-        var qb = P(canvasRt, "Quickbar", cGlass, 5);
-        Place(qb.rectTransform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-16, 16), new Vector2(QuickbarW, 74));
-        HL(qb.gameObject, 7, 10, 10, 10, 10, TextAnchor.MiddleCenter);
-        MakeSlot(qb.transform, iconSlotAccessory, "A", "ACC", slotColors[1], false);
-        var div = P(qb.transform, "Divider", new Color(1, 1, 1, .28f)); div.rectTransform.sizeDelta = new Vector2(3, 54);
-        MakeSlot(qb.transform, iconSlotWeapon, "W", "Z", slotColors[0], false);
-        foodSlot = MakeConsumableSlot(qb.transform, iconSlotFood, "F", "X", slotColors[2]);
-        drinkSlot = MakeConsumableSlot(qb.transform, iconSlotDrink, "D", "V", slotColors[3]);
-        MakeSlot(qb.transform, iconSlotCombo, "SP", "C", cLilac, false);
+        var qb = Glass(canvasRt, "Quickbar", 8).rectTransform;
+        Place(qb, BR, BR, new Vector2(-16f, 16f), new Vector2(QuickW, QuickH));
+        HL(qb.gameObject, 6, 8);
 
-        // toggle kamera (tanpa shortcut keyboard)
+        MakeSlot(qb, iconSlotWeapon, "", "1");
+        foodSlot = MakeSlot(qb, iconSlotFood, "", "2");
+        drinkSlot = MakeSlot(qb, iconSlotDrink, "", "3");
+        MakeSlot(qb, iconSlotCombo, "", "4");
+
         var stack = R("CamStack", canvasRt);
-        Place(stack, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-(16 + QuickbarW + 8), 16), new Vector2(104, 74));
-        MakeToggle(stack, 0, iconCamLock, "L", "CamLock", true);
-        MakeToggle(stack, 40, iconAutoOrbit, "O", "AutoOrbit", false);
+        Place(stack, BR, BR, new Vector2(-302f, 16f), new Vector2(102f, 74f));
+        MakeToggle(stack, 0f, iconCamLock, "L", true);
+        MakeToggle(stack, 40f, iconAutoOrbit, "O", false);
     }
 
-    // showKey = true hanya untuk slot item (Food X / Drink V). Slot lain tidak punya label shortcut.
-    void MakeSlot(Transform parent, Sprite s, string letter, string key, Color tint, bool showKey)
+    void BuildStatBars()
     {
-        var slotImg = P(parent, "Slot" + key, Color.Lerp(tint, Color.black, .45f), 3);
-        slotImg.rectTransform.sizeDelta = new Vector2(54, 54);
-        Ico(slotImg.transform, s, letter, 7);
-        if (showKey)
+        float step = StatBarH + statBarSpacing; 
+        
+        thirstFill = BuildStatBar("ThirstBar", cBlue, StatBase, iconThirst, statIconOffsetThirst);
+        hungerFill = BuildStatBar("HungerBar", cOrange, StatBase + step, iconHunger, statIconOffsetHunger);
+        hpFill = BuildStatBar("HealthBar", cRed, StatBase + 2f * step, iconHealth, statIconOffsetHealth);
+    }
+
+    RectTransform BuildStatBar(string objName, Color fillColor, float y, Sprite icon, float xOffset)
+    {
+        var bar = Box(canvasRt, objName, cOutline, Color.clear, 6);
+        Place(bar.rectTransform, BR, BR, new Vector2(-16f, y), new Vector2(StatBarW, StatBarH));
+        
+        var f = Box(bar.transform, "Fill", fillColor, Color.clear, 4);
+        Stretch(f.rectTransform, 1.5f, 1.5f, 1.5f, 1.5f);
+
+        // --- TAMBAHAN: Gradient subtle di ujung kanan isi bar ---
+        var gradRt = R("RightGradient", f.transform);
+        gradRt.anchorMin = new Vector2(1f, 0f);
+        gradRt.anchorMax = new Vector2(1f, 1f);
+        gradRt.pivot = new Vector2(1f, 0.5f);
+        gradRt.anchoredPosition = Vector2.zero;
+        gradRt.sizeDelta = new Vector2(24f, 0f); // Lebar gradient 24px
+        
+        var gradImg = gradRt.gameObject.AddComponent<Image>();
+        gradImg.sprite = barGradientSprite;
+        gradImg.raycastTarget = false;
+        // --------------------------------------------------------
+
+        if (statIconSize > 0)
         {
-            var k = T(slotImg.transform, key, 11, cText, TextAlignmentOptions.TopLeft);
-            Stretch(k.rectTransform, 6, 0, 0, 3);
+            var iconRt = R("StatIcon", bar.transform);
+            Place(iconRt, ML, MR, new Vector2(-statIconGap + xOffset, 0f), new Vector2(statIconSize, statIconSize));
+
+            var iconImg = iconRt.gameObject.AddComponent<Image>();
+            iconImg.raycastTarget = false;
+
+            if (icon != null)
+            {
+                if (icon.texture != null) icon.texture.filterMode = FilterMode.Point;
+                iconImg.sprite = icon;
+                iconImg.preserveAspect = true;
+                iconImg.color = Color.white;
+            }
+            else
+            {
+                iconImg.color = fillColor;
+            }
         }
-        B(slotImg, null);
+
+        return f.rectTransform;
     }
 
-    // Slot quickbar yang menampilkan icon + jumlah item consumable (Food = X, Drink = V).
-    // Susunan child: [0] icon/huruf bawaan, [1] ItemIcon, [2] label tombol, [3] jumlah.
-    QuickSlotView MakeConsumableSlot(Transform parent, Sprite s, string letter, string key, Color tint)
+    // Fungsi helper untuk membuat tekstur gradient
+    Sprite CreateRightEdgeGradient()
     {
-        MakeSlot(parent, s, letter, key, tint, true);
-        var slotTr = parent.GetChild(parent.childCount - 1);
+        int width = 64;
+        int height = 1;
+        Texture2D tex = new Texture2D(width, height);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.filterMode = FilterMode.Bilinear; 
+        
+        for (int x = 0; x < width; x++)
+        {
+            // Alpha naik perlahan dari 0 (transparan) ke ~0.45 (hitam gelap) di ujung kanan
+            float alpha = (float)x / (width - 1);
+            Color color = new Color(0f, 0f, 0f, alpha * 0.45f); 
+            tex.SetPixel(x, 0, color);
+        }
+        tex.Apply();
+        return Sprite.Create(tex, new Rect(0, 0, width, height), new Vector2(0.5f, 0.5f));
+    }
 
+    QuickSlotView MakeSlot(Transform parent, Sprite s, string letter, string num)
+    {
+        var slot = Box(parent, "Slot" + num, W(0.06f), W(0.10f), 6);
+        slot.rectTransform.sizeDelta = new Vector2(54f, 54f);
         var v = new QuickSlotView();
-        v.baseVisual = slotTr.GetChild(0).gameObject;
 
-        var ir = R("ItemIcon", slotTr);
-        Stretch(ir, 7, 7, 7, 7);
+        var baseRt = R("Base", slot.transform); Stretch(baseRt);
+        Ico(baseRt, s, letter, 10, 22, cTextDim);
+        v.baseVisual = baseRt.gameObject;
+
+        var ir = R("ItemIcon", slot.transform); Stretch(ir, 10, 10, 10, 10);
         v.itemIcon = ir.gameObject.AddComponent<Image>();
-        v.itemIcon.preserveAspect = true;
-        v.itemIcon.raycastTarget = false;
-        ir.SetSiblingIndex(1); // di bawah label tombol
+        v.itemIcon.preserveAspect = true; v.itemIcon.raycastTarget = false;
         ir.gameObject.SetActive(false);
 
-        v.count = T(slotTr, "", 12, Color.white, TextAlignmentOptions.BottomRight);
-        Stretch(v.count.rectTransform, 0, 3, 6, 0);
+        var k = T(slot.transform, num, 11f, cTextMute, TextAlignmentOptions.TopLeft);
+        Stretch(k.rectTransform, 5, 0, 0, 3);
+        v.count = T(slot.transform, "", 11f, cTextDim, TextAlignmentOptions.BottomRight);
+        Stretch(v.count.rectTransform, 0, 2, 5, 0);
+
+        Hoverable(slot, W(0.12f), cAccent, 0.95f);
+        Click(slot, null);
         return v;
     }
 
@@ -616,13 +447,10 @@ public class Menu_UI : MonoBehaviour
         UpdateQuickSlot(drinkSlot, Item_Type.Drink);
     }
 
-    // Menampilkan item yang akan dipakai hotkey (item berguna pertama; kalau tidak ada, item pertama bertipe itu)
     void UpdateQuickSlot(QuickSlotView v, Item_Type type)
     {
         if (v == null) return;
-
-        Item_Data pick = null;
-        bool usable = false;
+        Item_Data pick = null; bool usable = false;
         if (inventory != null)
         {
             foreach (var s in inventory.slots)
@@ -633,136 +461,130 @@ public class Menu_UI : MonoBehaviour
                 if (usable) break;
             }
         }
-
         bool show = pick != null && pick.icon != null;
         v.itemIcon.gameObject.SetActive(show);
         v.baseVisual.SetActive(!show);
-        if (show)
-        {
-            v.itemIcon.sprite = pick.icon;
-            v.itemIcon.color = usable ? Color.white : new Color(1, 1, 1, .45f); // pudar = belum berguna ("Full")
-        }
-        v.count.text = pick != null ? "x" + inventory.CountOf(pick) : "";
+        if (show) { v.itemIcon.sprite = pick.icon; v.itemIcon.color = usable ? Color.white : new Color(1, 1, 1, .45f); }
+        v.count.text = pick != null ? "×" + inventory.CountOf(pick) : "";
     }
 
-    // Toggle tampilan saja (klik mouse). Tidak ada shortcut keyboard, jadi tidak ada label tombol.
-    void MakeToggle(RectTransform parent, float y, Sprite s, string letter, string id, bool on)
+    // .cam-toggle
+    void MakeToggle(RectTransform parent, float y, Sprite s, string letter, bool on)
     {
-        var img = P(parent, "Toggle" + id, cGlass, 3);
-        Place(img.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -y), new Vector2(104, 34));
-        var ic = R("Icon", img.transform);
-        Place(ic, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(6, 0), new Vector2(24, 24));
-        if (s != null) { var i = ic.gameObject.AddComponent<Image>(); i.sprite = s; i.preserveAspect = true; }
-        else { var t0 = T(ic, letter, 14, Color.white); }
-        var txt = T(img.transform, "", 11, cMuted);
-        Stretch(txt.rectTransform, 30, 0, 4, 0);
+        Color offFill = Hex(10, 13, 20, 0.55f), onFill = Hex(74, 222, 128, 0.10f);
+        var img = Box(parent, "Toggle", offFill, W(0.10f), 6);
+        Place(img.rectTransform, TL, TL, new Vector2(0f, -y), new Vector2(102f, 34f));
+
+        var ic = R("Ico", img.transform);
+        Place(ic, ML, ML, new Vector2(10f, 0f), new Vector2(20f, 20f));
+        Image icoImg = null; TextMeshProUGUI icoTxt = null;
+        if (s != null)
+        {
+            if (s.texture != null) s.texture.filterMode = FilterMode.Point;
+            icoImg = ic.gameObject.AddComponent<Image>(); icoImg.sprite = s; icoImg.preserveAspect = true; icoImg.raycastTarget = false;
+        }
+        else icoTxt = T(ic, letter, 13f, cTextMute);
+
+        var txt = T(img.transform, "", 12f, cTextMute, TextAlignmentOptions.Right, true, 4f);
+        Stretch(txt.rectTransform, 0, 0, 10, 0);
+
+        var hv = Hoverable(img, offFill, W(0.22f), 1f);
         System.Action apply = () =>
         {
-            img.color = on ? RGB(20, 120, 84, .93f) : cGlass;
+            Color fN = on ? onFill : offFill;
+            hv.SetColors(fN, fN, on ? cGreen : W(0.10f), on ? cGreen : W(0.22f));
             txt.text = on ? "ON" : "OFF";
-            txt.color = on ? RGB(201, 255, 230) : cMuted;
+            Color c = on ? cGreen : cTextMute;
+            txt.color = c;
+            if (icoTxt != null) icoTxt.color = c;
+            if (icoImg != null) icoImg.color = c;
         };
         apply();
-        B(img, () => { on = !on; apply(); });
-    }
-    void RefreshHearts()
-    {
-        for (int i = 0; i < heartImgs.Count; i++)
-        {
-            var img = heartImgs[i];
-            var sp = i < heartsFull ? iconHeartFull : iconHeartEmpty;
-            img.sprite = sp;
-            img.color = sp != null ? Color.white : (i < heartsFull ? cCoral : new Color(1, 1, 1, .25f));
-        }
+        Click(img, () => { on = !on; apply(); });
     }
 
-    // ---------- MODAL (HP) ----------
+    // =====================================================
+    // Modal (.menu-window)
+    // =====================================================
     void BuildModal()
     {
-        var bd = P(canvasRt, "Backdrop", new Color(8 / 255f, 12 / 255f, 24 / 255f, .58f));
-        bd.sprite = null; bd.type = Image.Type.Simple;
-        Stretch(bd.rectTransform);
-        B(bd, CloseModal).transition = Selectable.Transition.None;
-        modal = bd.rectTransform;
+        var bd = R("Backdrop", canvasRt); Stretch(bd);
+        var bdImg = bd.gameObject.AddComponent<Image>();
+        bdImg.color = cBackdrop; bdImg.raycastTarget = true;
+        var bdBtn = bd.gameObject.AddComponent<Button>();
+        bdBtn.transition = Selectable.Transition.None;
+        bdBtn.navigation = new Navigation { mode = Navigation.Mode.None };
+        bdBtn.onClick.AddListener(CloseModal);
+        modal = bd;
+        modalGroup = bd.gameObject.AddComponent<CanvasGroup>();
 
-        var win = P(bd.transform, "Window", cGlass, 8);
-        Place(win.rectTransform, new Vector2(.5f, .5f), new Vector2(.5f, .5f), Vector2.zero, new Vector2(420, 580));
-        win.gameObject.AddComponent<Button>().transition = Selectable.Transition.None; // blok klik ke backdrop
+        var win = MainModalPanel(bd, "Window", 10);
+        winRt = win.rectTransform;
+        win.raycastTarget = true;
+        var wb = win.gameObject.AddComponent<Button>();
+        wb.transition = Selectable.Transition.None;
+        wb.navigation = new Navigation { mode = Navigation.Mode.None };
 
-        // baris atas: tab + tombol tutup
-        var top = R("Top", win.transform);
-        Place(top, new Vector2(0, 1), new Vector2(0, 1), new Vector2(10, -10), new Vector2(400, 47));
+        var header = R("Header", win.transform);
+        PlaceA(header, TL, TR, TC, Vector2.zero, new Vector2(0f, TopH));
+        var hbg = header.gameObject.AddComponent<Image>();
+        hbg.color = Hex(58, 34, 22, 0.30f); hbg.raycastTarget = false;
+        var line = R("Line", header);
+        PlaceA(line, BL, BR, BC, Vector2.zero, new Vector2(0f, 1f));
+        var li = line.gameObject.AddComponent<Image>(); li.color = cOutline; li.raycastTarget = false;
 
-        var tabs = P(top, "Tabs", new Color(0, 0, 0, .35f));
-        Place(tabs.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), Vector2.zero, new Vector2(222, 47));
-        HL(tabs.gameObject, 4, 6, 6, 6, 6, TextAnchor.MiddleCenter);
+        float[] tabW = { 86f, 80f, 64f };
+        float tabH = 34f;
+        float tabsW = tabW[0] + tabW[1] + tabW[2] + 2f * TabButtonSpacing;
+        var tabs = R("Tabs", header);
+        Place(tabs, ML, ML, new Vector2(BodyPad, 0f), new Vector2(tabsW, tabH));
+        HL(tabs.gameObject, TabButtonSpacing, 0, TextAnchor.MiddleLeft);
+
         string[] names = { "Backpack", "Upgrade", "Menu" };
+        tabButtons.Clear();
         for (int i = 0; i < names.Length; i++)
         {
             int idx = i;
-            var t = P(tabs.transform, "Tab" + names[i], Color.clear);
-            t.rectTransform.sizeDelta = new Vector2(66, 35);
-            var tx = T(t.transform, names[i], 12, cMuted);
-            tabImgs.Add(t); tabTxts.Add(tx);
-            B(t, () => { tab = (Tab)idx; menuPage = null; Refresh(); });
+            var tb = TabButton(tabs, "Tab" + names[i], names[i], font,
+                () => { tab = (Tab)idx; menuPage = null; Refresh(); },
+                new Vector2(tabW[i], tabH));
+            tabButtons.Add(tb);
         }
 
-        var ctrl = P(top, "Ctrl", RGB(14, 16, 30, .9f), 3);
-        Place(ctrl.rectTransform, new Vector2(1, .5f), new Vector2(1, .5f), Vector2.zero, new Vector2(40, 40));
-        var x = P(ctrl.transform, "Close", Color.clear);
-        Place(x.rectTransform, new Vector2(.5f, .5f), new Vector2(.5f, .5f), Vector2.zero, new Vector2(36, 36));
-        T(x.transform, "X", 16, cMuted);
-        B(x, CloseModal);
+        var close = Box(header, "Close", cTabInactiveFill, cOutline, 6, 2);
+        Place(close.rectTransform, MR, MR, new Vector2(-BodyPad, 0f), new Vector2(30f, 30f));
+        var cx = T(close.transform, "✕", 17f, cTextDim, TextAlignmentOptions.Center, false);
+        var ch = Hoverable(close, cTabHoverFill, cAccent, 0.95f);
+        ch.SetLabel(cx, cTextDim, cText);
+        Click(close, CloseModal);
 
-        // layar HP
-        var phone = P(win.transform, "Phone", cPhone);
-        phoneImg = phone;
-        Stretch(phone.rectTransform, 10, 10, 10, 57);
-
-        var status = R("Status", phone.transform);
-        Place(status, new Vector2(0, 1), new Vector2(0, 1), Vector2.zero, new Vector2(400, 30));
-        timeText = T(status, System.DateTime.Now.ToString("HH:mm"), 13, cInk, TextAlignmentOptions.Left);
-        Stretch(timeText.rectTransform, 20, 0, 0, 0);
-        var batt = T(status, "82%", 12, cInk, TextAlignmentOptions.Right);
-        Stretch(batt.rectTransform, 0, 0, 22, 0);
-
-        // scroll
-        var sv = R("Scroll", phone.transform);
-        scrollRt = sv;
-        Stretch(sv, 0, 20, 0, 30);
+        var body = R("Body", win.transform);
+        Stretch(body, BodyPad, BodyPad, BodyPad, TopH + BodyPad);
+        var sv = R("Scroll", body); Stretch(sv);
         var sr = sv.gameObject.AddComponent<ScrollRect>();
-        sr.horizontal = false; sr.movementType = ScrollRect.MovementType.Clamped; sr.scrollSensitivity = 30;
+        sr.horizontal = false; sr.movementType = ScrollRect.MovementType.Clamped; sr.scrollSensitivity = 30f;
         var vp = R("Viewport", sv); Stretch(vp);
         vp.gameObject.AddComponent<RectMask2D>();
-        vp.gameObject.AddComponent<Image>().color = Color.clear;
+        var vpImg = vp.gameObject.AddComponent<Image>(); vpImg.color = Color.clear; vpImg.raycastTarget = true;
         content = R("Content", vp);
         content.anchorMin = new Vector2(0, 1); content.anchorMax = new Vector2(1, 1); content.pivot = new Vector2(.5f, 1);
         content.offsetMin = content.offsetMax = Vector2.zero;
         var vl = content.gameObject.AddComponent<VerticalLayoutGroup>();
-        vl.spacing = 9; vl.padding = new RectOffset(12, 12, 8, 12);
+        vl.spacing = 10f; vl.padding = new RectOffset(0, 0, 0, 0);
         vl.childControlWidth = vl.childControlHeight = true;
         vl.childForceExpandWidth = true; vl.childForceExpandHeight = false;
         content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
         sr.viewport = vp; sr.content = content;
-
-        // home bar
-        var home = P(phone.transform, "HomeBar", Color.clear);
-        Place(home.rectTransform, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 2), new Vector2(110, 18));
-        var pill = P(home.transform, "Pill", RGB(70, 110, 160, .5f));
-        Place(pill.rectTransform, new Vector2(.5f, .5f), new Vector2(.5f, .5f), Vector2.zero, new Vector2(100, 5));
-        pill.raycastTarget = false;
-        B(home, CloseModal).transition = Selectable.Transition.None;
     }
 
-    // =====================================================
-    // BUKA / TUTUP / REFRESH
-    // =====================================================
     void OpenModal(Tab t)
     {
-        if (playerDead) return; // saat mati, menu tidak bisa dibuka
+        if (playerDead) return;
         if (modal.gameObject.activeSelf && tab == t) { CloseModal(); return; }
         tab = t; menuPage = null;
+        bool wasOpen = modal.gameObject.activeSelf;
         modal.gameObject.SetActive(true);
+        if (!wasOpen) modalGroup.alpha = 0f;
         IsOpen = true;
         Refresh();
     }
@@ -770,26 +592,15 @@ public class Menu_UI : MonoBehaviour
     {
         modal.gameObject.SetActive(false);
         IsOpen = false;
-        // Simpan pengaturan volume setiap menu ditutup
         if (Audio_Manager.Instance != null) Audio_Manager.Instance.SaveSettings();
     }
 
     void Refresh()
     {
-        // tab utama
-        for (int i = 0; i < tabImgs.Count; i++)
-        {
-            bool on = (int)tab == i;
-            tabImgs[i].color = on ? cPurple : Color.clear;
-            tabTxts[i].color = on ? Color.white : cMuted;
-        }
-        // warna layar: Backpack = kanvas/kulit, tab lain = layar HP biasa
-        if (phoneImg != null) phoneImg.color = tab == Tab.Backpack ? cCanvas : cPhone;
-        scrollRt.offsetMax = new Vector2(0, -30);
+        for (int i = 0; i < tabButtons.Count; i++)
+            tabButtons[i].SetSelected((int)tab == i);
 
-        // kosongkan isi
         foreach (Transform c in content) { c.gameObject.SetActive(false); Destroy(c.gameObject); }
-
         switch (tab)
         {
             case Tab.Backpack: FillBackpack(); break;
@@ -797,423 +608,237 @@ public class Menu_UI : MonoBehaviour
             default: FillMenu(); break;
         }
         content.anchoredPosition = Vector2.zero;
+        ApplyMainModalSize(winRt);
     }
 
-    // =====================================================
-    // ISI TAB
-    // =====================================================
-    Image Row(float h, Color c)
+    void Note(string text, float size, Color c, float h)
     {
-        var img = P(content, "Row", c, 3);
-        var le = img.gameObject.AddComponent<LayoutElement>(); le.preferredHeight = h;
-        return img;
-    }
-    void Label(string text, float size, Color c, TextAlignmentOptions a = TextAlignmentOptions.Left, float h = 22)
-    {
-        var r = R("Label", content);
+        var r = R("Note", content);
         r.gameObject.AddComponent<LayoutElement>().preferredHeight = h;
-        var t = T(r, text, size, c, a);
+        T(r, text, size, c, TextAlignmentOptions.Center, false);
     }
 
-    // Tab Backpack: tampilan tas. Header tali + kapasitas, grid slot (Food dan Drink dalam satu grid),
-    // lalu detail item terpilih dengan tombol Consume (Player) dan Feed Monkey (Monkey).
+    void SectionHeader(string title, string cap)
+    {
+        var r = R("Header", content);
+        r.gameObject.AddComponent<LayoutElement>().preferredHeight = 47f;
+        var t = T(r, title, 15f, cText, TextAlignmentOptions.Left, true, 2.5f);
+        Stretch(t.rectTransform, 0, 16, 0, 8);
+        var c = T(r, cap, 12f, cTextMute, TextAlignmentOptions.Right, false);
+        Stretch(c.rectTransform, 0, 16, 0, 8);
+        var line = R("Line", r);
+        PlaceA(line, BL, BR, BC, new Vector2(0f, 4f), new Vector2(0f, 1f));
+        var li = line.gameObject.AddComponent<Image>(); li.color = cOutline; li.raycastTarget = false;
+    }
+
     void FillBackpack()
     {
-        if (inventory == null)
-        {
-            Label("Player_Inventory tidak ditemukan.", 12, cLeather, TextAlignmentOptions.Center, 40);
-            return;
-        }
-
+        if (inventory == null) { Note("Player_Inventory not found.", 13f, cTextMute, 40f); return; }
         int total = inventory.slots.Count;
         int used = 0;
         for (int i = 0; i < total; i++) if (!inventory.slots[i].IsEmpty) used++;
 
-        // pilihan otomatis: kalau slot terpilih kosong / tidak valid, pilih item pertama
         if (selectedSlot < 0 || selectedSlot >= total || inventory.slots[selectedSlot].IsEmpty)
         {
             selectedSlot = -1;
             for (int i = 0; i < total; i++) if (!inventory.slots[i].IsEmpty) { selectedSlot = i; break; }
         }
 
-        // header: tali tas + judul + kapasitas
-        var head = R("BackpackHeader", content);
-        head.gameObject.AddComponent<LayoutElement>().preferredHeight = 44;
-        var strap = P(head, "Strap", cLeather, 3);
-        Stretch(strap.rectTransform);
-        var bi = R("BagIcon", strap.transform);
-        Place(bi, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(8, 0), new Vector2(32, 32));
-        if (iconBackpack != null)
-        {
-            var im = bi.gameObject.AddComponent<Image>(); im.sprite = iconBackpack; im.preserveAspect = true; im.raycastTarget = false;
-        }
-        else
-        {
-            var fb = P(bi, "Fallback", cPouch, 2); Stretch(fb.rectTransform);
-            T(fb.transform, "B", 18, cParchment);
-        }
-        var title = T(strap.transform, "BACKPACK", 15, cParchment, TextAlignmentOptions.Left);
-        Stretch(title.rectTransform, 50, 0, 0, 0);
-        var cap = T(strap.transform, used + " / " + total, 13, cGold, TextAlignmentOptions.Right);
-        Stretch(cap.rectTransform, 0, 0, 14, 0);
+        SectionHeader("Backpack", used + " / " + total + " slots");
 
-        // grid slot (kantong tas)
-        const int cols = 4;
-        const float cell = 80f, gap = 8f, pad = 8f;
-        int rows = Mathf.Max(1, Mathf.CeilToInt(total / (float)cols));
-        var pouch = P(content, "BackpackGrid", cPouch, 3);
-        pouch.gameObject.AddComponent<LayoutElement>().preferredHeight = rows * cell + (rows - 1) * gap + pad * 2;
-        var g = pouch.gameObject.AddComponent<GridLayoutGroup>();
+        const float gap = 6f;
+        float cell = (BodyW - gap * (BagCols - 1)) / BagCols;
+        int rows = Mathf.Max(1, Mathf.CeilToInt(total / (float)BagCols));
+        var wrap = R("BPWrap", content);
+        wrap.gameObject.AddComponent<LayoutElement>().preferredHeight = rows * cell + (rows - 1) * gap;
+        var g = wrap.gameObject.AddComponent<GridLayoutGroup>();
         g.cellSize = new Vector2(cell, cell); g.spacing = new Vector2(gap, gap);
-        g.padding = new RectOffset((int)pad, (int)pad, (int)pad, (int)pad);
-        g.constraint = GridLayoutGroup.Constraint.FixedColumnCount; g.constraintCount = cols;
-        g.childAlignment = TextAnchor.UpperCenter;
-        for (int i = 0; i < total; i++) BuildBagSlot(pouch.transform, i);
+        g.constraint = GridLayoutGroup.Constraint.FixedColumnCount; g.constraintCount = BagCols;
+        g.childAlignment = TextAnchor.UpperLeft;
+        for (int i = 0; i < total; i++) BuildBagSlot(wrap, i);
 
-        // detail item terpilih
-        if (selectedSlot >= 0)
-        {
-            var s = inventory.slots[selectedSlot];
-            int idx = selectedSlot;
-            var it = s.item;
-            bool drink = it.type == Item_Type.Drink;
-            bool usable = inventory.CanUse(it);
-            bool canFeed = inventory.CanFeedMonkey(it);
-            Color grey = RGB(150, 165, 185);
-            Card(it.itemName + "  <size=10>x" + s.count + (drink ? "  Drink" : "  Food") + "</size>", it.description, it.icon, it.color,
-                 it.StatsText, usable ? "Consume" : "Full",
-                 usable ? (drink ? RGB(40, 160, 220) : RGB(26, 185, 128)) : grey, false,
-                 () => { inventory.ConsumeAt(idx); },
-                 canFeed ? "Feed Monkey" : (inventory.MonkeyAlive ? "Full" : "No Monkey"),
-                 canFeed ? RGB(255, 159, 69) : grey,
-                 () => { if (inventory.FeedMonkeyAt(idx) && closeMenuOnFeed) CloseModal(); },
-                 cParchment);
-        }
-        else
-        {
-            Label(used == 0 ? "Tas kosong. Buka crate untuk mencari makanan dan minuman." : "Pilih item untuk melihat detail.",
-                  12, cLeather, TextAlignmentOptions.Center, 40);
-        }
-
-        Label("Hotkey:  X = makan   |   V = minum", 11, cLeatherMuted, TextAlignmentOptions.Center, 20);
+        if (selectedSlot >= 0) ShowDetail(inventory.slots[selectedSlot].item, inventory.slots[selectedSlot].count, selectedSlot);
+        else Note("Backpack is empty. Open crates to find food and drink.", 12f, cTextMute, 40f);
     }
 
-    // Satu kantong di grid Backpack. Titik kecil di pojok kiri atas menandai tipe (hijau = Food, biru = Drink).
     void BuildBagSlot(Transform parent, int index)
     {
         var s = inventory.slots[index];
         bool filled = !s.IsEmpty;
         bool selected = filled && index == selectedSlot;
 
-        var cellImg = P(parent, "BagSlot" + index, filled ? cPocketFull : cPocketEmpty, 2);
-        if (selected)
-        {
-            var o = cellImg.gameObject.AddComponent<Outline>();
-            o.effectColor = cGold; o.effectDistance = new Vector2(3, -3);
-        }
+        var cell = Box(parent, "Slot" + index, W(0.05f), selected ? cAccent : W(0.09f), 6);
         if (!filled) return;
+        if (selected) AddRing(cell.rectTransform, "Glow", 8, 2, Hex(255, 200, 70, 0.40f), 2f);
 
         var it = s.item;
-        if (it.icon != null) Ico(cellImg.transform, it.icon, "", 12);
-        else
-        {
-            var tint = P(cellImg.transform, "Tint", it.color, 2);
-            Stretch(tint.rectTransform, 16, 16, 16, 16);
-            T(tint.transform, string.IsNullOrEmpty(it.itemName) ? "?" : it.itemName.Substring(0, 1).ToUpper(), 18, Color.white);
-        }
+        Ico(cell.transform, it.icon, string.IsNullOrEmpty(it.itemName) ? "?" : it.itemName.Substring(0, 1).ToUpper(), 28f, 24f, cText);
 
-        var dot = P(cellImg.transform, "TypeDot", it.type == Item_Type.Drink ? RGB(70, 170, 255) : RGB(70, 224, 160), 0);
-        Place(dot.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(7, -7), new Vector2(10, 10));
-        dot.raycastTarget = false;
-
-        var cnt = T(cellImg.transform, "x" + s.count, 12, Color.white, TextAlignmentOptions.BottomRight);
-        Stretch(cnt.rectTransform, 0, 4, 7, 0);
+        var dot = Box(cell.transform, "Dot", it.type == Item_Type.Drink ? cBlue : cGreen, Color.clear, 3);
+        Place(dot.rectTransform, TL, TL, new Vector2(5f, -5f), new Vector2(7f, 7f));
+        var cnt = T(cell.transform, "×" + s.count, 11f, cTextDim, TextAlignmentOptions.BottomRight);
+        Stretch(cnt.rectTransform, 0, 3, 5, 0);
 
         int idx = index;
-        B(cellImg, () => { selectedSlot = idx; Refresh(); });
+        Hoverable(cell, W(0.10f), W(0.22f), 0.96f);
+        Click(cell, () => { selectedSlot = idx; Refresh(); });
     }
 
-    // Kartu item. Tombol pertama opsional (btn kosong/null = kartu tanpa tombol, teks melebar).
-    // Tombol kedua (btn2) opsional: kalau diisi, dua tombol ditumpuk di kanan kartu.
-    void Card(string name, string desc, Sprite icon, Color col, string stats, string btn, Color btnCol, bool eq, UnityAction click,
-              string btn2 = null, Color btn2Col = default(Color), UnityAction click2 = null, Color cardBg = default(Color))
+    void ShowDetail(Item_Data it, int count, int idx)
     {
-        bool hasBtn = !string.IsNullOrEmpty(btn);
-        bool two = hasBtn && btn2 != null;
-        float textW = !hasBtn ? 290f : (two ? 180f : 190f);
-        float btnW = two ? 104f : 86f;
+        bool usable = inventory.CanUse(it);
+        bool canFeed = inventory.CanFeedMonkey(it);
+        const float textW = 222f;
 
-        var card = Row(92, eq ? RGB(214, 246, 228) : (cardBg.a > 0f ? cardBg : RGB(240, 247, 255)));
+        var card = Box(content, "Detail", W(0.05f), W(0.09f), 8);
+        card.gameObject.AddComponent<LayoutElement>().preferredHeight = 96f;
 
-        var box = P(card.transform, "Ico", col, 3);
-        Place(box.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(12, 0), new Vector2(48, 48));
-        Ico(box.transform, icon, string.IsNullOrEmpty(name) ? "?" : name.Substring(0, 1).ToUpper(), 6);
+        var ico = Box(card.transform, "Ico", W(0.07f), Color.clear, 6);
+        Place(ico.rectTransform, TL, TL, new Vector2(12f, -12f), new Vector2(50f, 50f));
+        Ico(ico.transform, it.icon, string.IsNullOrEmpty(it.itemName) ? "?" : it.itemName.Substring(0, 1).ToUpper(), 8f, 24f, cText);
 
-        var nm = T(card.transform, name + (eq ? "  <size=10><color=#0e8054>Equipped</color></size>" : ""), 14, cInk, TextAlignmentOptions.Left);
-        Place(nm.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(70, -8), new Vector2(textW, 20));
-        var ds = T(card.transform, desc, 11, cInkMuted, TextAlignmentOptions.TopLeft);
-        ds.fontStyle = FontStyles.Normal; ds.overflowMode = TextOverflowModes.Ellipsis;
-        Place(ds.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(70, -30), new Vector2(textW, 30));
-        var st = T(card.transform, stats, 10, RGB(74, 102, 133), TextAlignmentOptions.Left);
-        Place(st.rectTransform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(70, 8), new Vector2(textW, 16));
+        var nm = T(card.transform, it.itemName + "  <size=12><color=#bea078>×" + count + "</color></size>", 14f, cText, TextAlignmentOptions.TopLeft);
+        Place(nm.rectTransform, TL, TL, new Vector2(74f, -12f), new Vector2(textW, 20f));
+        var ds = T(card.transform, it.description, 12f, cTextDim, TextAlignmentOptions.TopLeft, false, 1.5f, 20f);
+        Place(ds.rectTransform, TL, TL, new Vector2(74f, -34f), new Vector2(textW, 52f));
 
-        if (hasBtn)
-        {
-            var b = P(card.transform, "Btn", btnCol, 3);
-            if (two)
-                Place(b.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-10, -8), new Vector2(btnW, 34));
-            else
-                Place(b.rectTransform, new Vector2(1, .5f), new Vector2(1, .5f), new Vector2(-10, 0), new Vector2(btnW, 34));
-            T(b.transform, btn, 12, Color.white);
-            B(b, click);
-        }
-
-        if (two)
-        {
-            var b2 = P(card.transform, "Btn2", btn2Col, 3);
-            Place(b2.rectTransform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-10, 8), new Vector2(btnW, 34));
-            T(b2.transform, btn2, 12, Color.white);
-            B(b2, click2);
-        }
+        DetailButton(card.transform, usable ? "Consume" : "Full", cGreen, !usable, 18.5f, () => inventory.ConsumeAt(idx));
+        DetailButton(card.transform, canFeed ? "Feed Monkey" : (inventory.MonkeyAlive ? "Full" : "—"), cOrange, !canFeed, -18.5f,
+            () => { if (inventory.FeedMonkeyAt(idx) && closeMenuOnFeed) CloseModal(); });
     }
 
-    // Tab Upgrade: upgrade yang sudah dipilih tiap naik level (dari Upgrade_Manager.Taken).
-    // Satu kartu per jenis upgrade, jumlah pengambilan ditampilkan sebagai "xN".
+    void DetailButton(Transform parent, string text, Color col, bool disabled, float y, UnityAction click)
+    {
+        var b = Box(parent, "Btn", disabled ? W(0.07f) : col, Color.clear, 6);
+        Place(b.rectTransform, MR, MR, new Vector2(-12f, y), new Vector2(92f, 32f));
+        T(b.transform, text, 12f, disabled ? cTextMute : cInk, TextAlignmentOptions.Center, true, 2.5f);
+        if (disabled) return;
+        Hoverable(b, Brighten(col), Color.clear, 0.96f);
+        Click(b, click);
+    }
+
     void FillUpgrades()
     {
-        if (upgradeManager == null)
-        {
-            Label("Upgrade_Manager tidak ada di scene.", 12, cInkMuted, TextAlignmentOptions.Center, 40);
-            return;
-        }
-
+        if (upgradeManager == null) { Note("Upgrade_Manager not found in the scene.", 13f, cTextMute, 40f); return; }
         var taken = upgradeManager.Taken;
-        Label("<color=#1e3a5f>Upgrade</color>   Dipilih tiap naik level (" + taken.Count + " jenis)", 13, cInkMuted);
+        SectionHeader("Upgrade", taken.Count + " types");
+        const float textW = 250f;
 
         for (int i = 0; i < taken.Count; i++)
         {
             var d = taken[i];
             if (d == null) continue;
             int n = upgradeManager.GetStacks(d);
-            string max = d.maxStacks > 0 ? "/" + d.maxStacks : "";
-            Card(d.upgradeName + "  <size=10>x" + n + max + "</size>", d.description, d.icon, d.color,
-                 d.StatsText, null, default(Color), false, null);
+
+            var row = Box(content, "Row", W(0.05f), W(0.09f), 8);
+            row.gameObject.AddComponent<LayoutElement>().preferredHeight = 79f;
+
+            var ico = Box(row.transform, "Ico", W(0.07f), Color.clear, 6);
+            Place(ico.rectTransform, ML, ML, new Vector2(10f, 0f), new Vector2(42f, 42f));
+            Ico(ico.transform, d.icon, string.IsNullOrEmpty(d.upgradeName) ? "?" : d.upgradeName.Substring(0, 1).ToUpper(), 8f, 20f, cText);
+
+            var nm = T(row.transform, d.upgradeName, 14f, cText, TextAlignmentOptions.TopLeft);
+            Place(nm.rectTransform, TL, TL, new Vector2(64f, -10f), new Vector2(textW, 20f));
+            var ds = T(row.transform, d.description, 12f, cTextDim, TextAlignmentOptions.TopLeft, false);
+            Place(ds.rectTransform, TL, TL, new Vector2(64f, -32f), new Vector2(textW, 18f));
+            var st = T(row.transform, d.StatsText, 12f, cAccent, TextAlignmentOptions.TopLeft);
+            Place(st.rectTransform, TL, TL, new Vector2(64f, -52f), new Vector2(textW, 18f));
+
+            var stacks = Box(row.transform, "Stacks", W(0.07f), Color.clear, 6);
+            Place(stacks.rectTransform, MR, MR, new Vector2(-10f, 0f), new Vector2(46f, 28f));
+            T(stacks.transform, "×" + n, 12f, cGold);
         }
-
-        if (taken.Count == 0)
-            Label("Belum ada upgrade. Naik level untuk memilih upgrade.", 12, cInkMuted, TextAlignmentOptions.Center, 40);
-    }
-
-    // =====================================================
-    // OPTIONS (volume)
-    // =====================================================
-    void FillOptions()
-    {
-        var am = Audio_Manager.Instance;
-        if (am == null)
-        {
-            Label("Audio_Manager tidak ada di scene.", 12, cInkMuted, TextAlignmentOptions.Center, 40);
-            return;
-        }
-
-        Label("VOLUME", 11, cInkMuted);
-        VolumeRow("Master", am.Master, v => am.SetMaster(v));
-        VolumeRow("Music", am.Music, v => am.SetMusic(v));
-        VolumeRow("SFX", am.Sfx, v => { am.SetSfx(v); am.PlayPreview(); });
-    }
-
-    // Satu baris: label + persen + slider 0..1. Tidak memanggil Refresh() saat digeser,
-    // supaya slider tidak ikut dihapus dan dibuat ulang.
-    void VolumeRow(string label, float value, UnityAction<float> onChange)
-    {
-        var row = Row(58, RGB(236, 244, 255));
-
-        var nm = T(row.transform, label, 13, cInk, TextAlignmentOptions.Left);
-        Place(nm.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(12, -8), new Vector2(200, 18));
-        var pct = T(row.transform, Mathf.RoundToInt(value * 100f) + "%", 12, cInkMuted, TextAlignmentOptions.Right);
-        Place(pct.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-12, -8), new Vector2(60, 18));
-
-        var sliderRt = R("Slider", row.transform);
-        Place(sliderRt, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 14), new Vector2(340, 22));
-
-        // jalur
-        var bg = P(sliderRt, "Track", RGB(190, 205, 225));
-        bg.rectTransform.anchorMin = new Vector2(0, .5f); bg.rectTransform.anchorMax = new Vector2(1, .5f);
-        bg.rectTransform.offsetMin = new Vector2(0, -4); bg.rectTransform.offsetMax = new Vector2(0, 4);
-
-        // isian
-        var fillArea = R("Fill Area", sliderRt);
-        fillArea.anchorMin = new Vector2(0, .5f); fillArea.anchorMax = new Vector2(1, .5f);
-        fillArea.offsetMin = new Vector2(10, -4); fillArea.offsetMax = new Vector2(-10, 4);
-        var fill = P(fillArea, "Fill", cPurple);
-        fill.rectTransform.anchorMin = Vector2.zero; fill.rectTransform.anchorMax = Vector2.one;
-        fill.rectTransform.offsetMin = fill.rectTransform.offsetMax = Vector2.zero;
-
-        // gagang
-        var handleArea = R("Handle Slide Area", sliderRt);
-        Stretch(handleArea, 10, 0, 10, 0);
-        var handle = P(handleArea, "Handle", Color.white, 2);
-        handle.rectTransform.sizeDelta = new Vector2(22, 22);
-
-        var s = sliderRt.gameObject.AddComponent<Slider>();
-        s.fillRect = fill.rectTransform;
-        s.handleRect = handle.rectTransform;
-        s.targetGraphic = handle;
-        s.direction = Slider.Direction.LeftToRight;
-        s.minValue = 0f; s.maxValue = 1f;
-        s.value = value; // set nilai awal SEBELUM listener dipasang
-        s.onValueChanged.AddListener(v =>
-        {
-            pct.text = Mathf.RoundToInt(v * 100f) + "%";
-            onChange(v);
-        });
-    }
-
-    // ---------- MENU ----------
-    struct MenuDef { public string id, name, desc; public Sprite icon; public Color tint; }
-    MenuDef[] MenuDefs()
-    {
-        return new[] {
-            new MenuDef { id="Encyclopedia", name="Encyclopedia", desc="All special skills", icon=iconEncyclopedia, tint=cLilac },
-            new MenuDef { id="Enemy",        name="Enemy",        desc="Enemy list",         icon=iconEnemy,        tint=cCoral },
-            new MenuDef { id="Leaderboard",  name="Leaderboard",  desc="Coin rankings",      icon=iconLeaderboard,  tint=cGold },
-            new MenuDef { id="Map",          name="Map",          desc="World map",          icon=iconMap,          tint=cMint },
-            new MenuDef { id="Medals",       name="Medals",       desc="Achievements",       icon=iconMedals,       tint=RGB(255,159,69) },
-            new MenuDef { id="Options",      name="Options",      desc="Audio settings",     icon=iconOptions,      tint=cPurple },
-        };
+        if (taken.Count == 0) Note("No upgrades yet. Level up to choose one.", 12f, cTextMute, 40f);
     }
 
     void FillMenu()
     {
         if (menuPage == null)
         {
-            Label("MENU", 11, cInkMuted);
+            SectionHeader("Menu", "Select page");
+
+            const float gap = 8f;
+            float cell = (BodyW - gap * 2f) / 3f;
             var gridHost = R("Grid", content);
-            gridHost.gameObject.AddComponent<LayoutElement>().preferredHeight = 3 * 96 + 2 * 12;
+            gridHost.gameObject.AddComponent<LayoutElement>().preferredHeight = 2f * cell + gap;
             var g = gridHost.gameObject.AddComponent<GridLayoutGroup>();
-            g.cellSize = new Vector2(177, 96); g.spacing = new Vector2(10, 12);
-            g.childAlignment = TextAnchor.UpperCenter;
-            foreach (var m in MenuDefs())
+            g.cellSize = new Vector2(cell, cell); g.spacing = new Vector2(gap, gap);
+            g.constraint = GridLayoutGroup.Constraint.FixedColumnCount; g.constraintCount = 3;
+            g.childAlignment = TextAnchor.UpperLeft;
+
+            var defs = new[] {
+                ("Encyclopedia", "All special skills", iconEncyclopedia),
+                ("Enemy", "Enemy list", iconEnemy),
+                ("Leaderboard", "Coin rankings", iconLeaderboard),
+                ("Map", "World map", iconMap),
+                ("Medals", "Achievements", iconMedals),
+                ("Options", "Audio settings", iconOptions),
+            };
+            foreach (var (name, desc, icon) in defs)
             {
-                var mm = m;
-                var tile = P(gridHost, "Tile" + m.id, RGB(236, 246, 255), 3);
-                var ic = R("Icon", tile.transform);
-                Place(ic, new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -6), new Vector2(50, 50));
-                if (m.icon != null) { var i = ic.gameObject.AddComponent<Image>(); i.sprite = m.icon; i.preserveAspect = true; }
-                else { var f = P(ic, "Fallback", m.tint); Stretch(f.rectTransform); T(f.transform, m.name.Substring(0, 1), 22, Color.white); }
-                var nm = T(tile.transform, m.name, 13, cInk);
-                Place(nm.rectTransform, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 20), new Vector2(170, 18));
-                var ds = T(tile.transform, m.desc, 10, cInkMuted);
-                ds.fontStyle = FontStyles.Normal;
-                Place(ds.rectTransform, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 4), new Vector2(170, 14));
-                B(tile, () => { menuPage = mm.id; Refresh(); });
+                var nmCopy = name;
+                var tile = Box(gridHost, "Tile" + name, W(0.05f), W(0.09f), 8);
+
+                var ic = R("Ico", tile.transform);
+                Place(ic, TC, TC, new Vector2(0f, -25.7f), new Vector2(40f, 38f));
+                Ico(ic, icon, name.Substring(0, 1), 3f, 26f, cText);
+                var n = T(tile.transform, name, 13f, cText, TextAlignmentOptions.Center);
+                Place(n.rectTransform, TC, TC, new Vector2(0f, -67.4f), new Vector2(120f, 19f));
+                var d = T(tile.transform, desc, 11f, cTextMute, TextAlignmentOptions.Center, false);
+                Place(d.rectTransform, TC, TC, new Vector2(0f, -90.3f), new Vector2(120f, 16f));
+
+                Hoverable(tile, W(0.10f), cAccent, 0.97f);
+                Click(tile, () => { menuPage = nmCopy; Refresh(); });
             }
             return;
         }
 
-        // halaman dalam
-        MenuDef cur = default(MenuDef);
-        foreach (var m in MenuDefs()) if (m.id == menuPage) cur = m;
+        var bar = R("BackBar", content);
+        bar.gameObject.AddComponent<LayoutElement>().preferredHeight = 40f;
+        var back = Box(bar, "Back", cAccent, Color.clear, 6);
+        Place(back.rectTransform, ML, ML, Vector2.zero, new Vector2(72f, 30f));
+        T(back.transform, "← Back", 12f, cInk);
+        Hoverable(back, Brighten(cAccent), Color.clear, 0.96f);
+        Click(back, () => { menuPage = null; Refresh(); });
+        var t = T(bar, menuPage, 15f, cText, TextAlignmentOptions.Left, true, 2.5f);
+        Stretch(t.rectTransform, 84, 0, 0, 0);
 
-        var barRow = R("BackBar", content);
-        barRow.gameObject.AddComponent<LayoutElement>().preferredHeight = 40;
-        var back = P(barRow, "Back", cPurple, 3);
-        Place(back.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), Vector2.zero, new Vector2(72, 32));
-        T(back.transform, "< Menu", 12, Color.white);
-        B(back, () => { menuPage = null; Refresh(); });
-        var title = T(barRow, cur.name, 15, cInk, TextAlignmentOptions.Left);
-        Stretch(title.rectTransform, 84, 0, 0, 0);
-
-        if (menuPage == "Options")
-        {
-            FillOptions();
-        }
-        else if (menuPage == "Leaderboard")
-        {
-            string[] who = { "Kamu", "Rina", "Dewa", "Sari" };
-            int[] cn = { coins, 980, 640, 310 };
-            Color[] rc = { cGold, RGB(190, 200, 215), RGB(224, 150, 90), RGB(150, 170, 195) };
-            for (int i = 0; i < who.Length; i++)
-            {
-                var row = Row(46, i == 0 ? RGB(214, 246, 228) : RGB(236, 244, 255));
-                var rk = P(row.transform, "Rank", rc[i]);
-                Place(rk.rectTransform, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(9, 0), new Vector2(30, 30));
-                T(rk.transform, (i + 1).ToString(), 14, RGB(60, 36, 8));
-                var nm = T(row.transform, who[i], 13, cInk, TextAlignmentOptions.Left);
-                Stretch(nm.rectTransform, 48, 0, 100, 0);
-                var cc = T(row.transform, cn[i].ToString(), 13, RGB(180, 120, 10), TextAlignmentOptions.Right);
-                Stretch(cc.rectTransform, 0, 0, 12, 0);
-            }
-        }
-        else
-        {
-            var card = Row(170, RGB(214, 226, 242));
-            var ic = R("Icon", card.transform);
-            Place(ic, new Vector2(.5f, 1), new Vector2(.5f, 1), new Vector2(0, -16), new Vector2(78, 78));
-            if (cur.icon != null) { var i = ic.gameObject.AddComponent<Image>(); i.sprite = cur.icon; i.preserveAspect = true; }
-            var l1 = T(card.transform, cur.name + " segera hadir", 15, cInk);
-            Place(l1.rectTransform, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 52), new Vector2(360, 22));
-            var l2 = T(card.transform, "Fitur ini sedang disiapkan.", 12, cInkMuted);
-            Place(l2.rectTransform, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 28), new Vector2(360, 18));
-        }
+        Note(menuPage + " coming soon", 13f, cTextMute, 80f);
     }
 
-    // =====================================================
-    // EFEK PICKUP: fase terakhir. Ikon item (yang tadi jatuh di tanah dunia lewat Loot_Drop_Fx)
-    // diganti ikon UI di titik layar yang sama, lalu meluncur ke ikon Backpack dan membuatnya bounce.
-    // worldPos = posisi dunia item, worldSize = ukuran item di dunia (unit).
-    // =====================================================
     public void FlyToBackpack(Sprite icon, Color color, Vector3 worldPos, float worldSize)
     {
         if (canvasRt == null) return;
-
-        Vector2 startLocal = Vector2.zero;
-        float sizePx = 48f;
+        Vector2 startLocal = Vector2.zero; float sizePx = 48f;
         var cam = Camera.main;
         if (cam != null)
         {
             Vector3 sp = cam.WorldToScreenPoint(worldPos);
             Vector3 sp2 = cam.WorldToScreenPoint(worldPos + Vector3.right * worldSize);
-            float canvasScale = Mathf.Max(0.0001f, canvasRt.lossyScale.x);
-            sizePx = Mathf.Max(16f, Mathf.Abs(sp2.x - sp.x) / canvasScale); // sama besar dengan item di layar
+            float sc = Mathf.Max(0.0001f, canvasRt.lossyScale.x);
+            sizePx = Mathf.Max(16f, Mathf.Abs(sp2.x - sp.x) / sc);
             RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRt, sp, null, out startLocal);
         }
         StartCoroutine(FlyRoutine(icon, color, startLocal, sizePx));
     }
-
-    // Posisi ikon Backpack dalam koordinat lokal canvas (dihitung ulang tiap frame karena ikon bobbing)
     Vector2 BackpackLocalPos()
     {
         if (backpackBtn == null) return Vector2.zero;
         Vector2 sp = RectTransformUtility.WorldToScreenPoint(null, backpackBtn.position);
-        Vector2 local;
-        RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRt, sp, null, out local);
-        return local;
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRt, sp, null, out var lp);
+        return lp;
     }
-
     IEnumerator FlyRoutine(Sprite icon, Color color, Vector2 start, float sizePx)
     {
         var fx = R("PickupFx", canvasRt);
-        fx.anchorMin = fx.anchorMax = new Vector2(.5f, .5f);
-        fx.pivot = new Vector2(.5f, .5f);
+        fx.anchorMin = fx.anchorMax = new Vector2(.5f, .5f); fx.pivot = new Vector2(.5f, .5f);
         fx.sizeDelta = new Vector2(sizePx, sizePx);
         fx.localPosition = new Vector3(start.x, start.y, 0f);
-        fx.localScale = Vector3.one;
         fx.SetAsLastSibling();
-        if (icon != null)
-        {
-            var img = fx.gameObject.AddComponent<Image>();
-            img.sprite = icon; img.preserveAspect = true; img.raycastTarget = false;
-        }
-        else
-        {
-            var box = P(fx, "Fallback", color, 0);
-            Stretch(box.rectTransform);
-            box.raycastTarget = false;
-        }
+        if (icon != null) { var i = fx.gameObject.AddComponent<Image>(); i.sprite = icon; i.preserveAspect = true; i.raycastTarget = false; }
+        else { var b = fx.gameObject.AddComponent<Image>(); b.color = color; b.raycastTarget = false; }
 
-        // meluncur ke ikon Backpack (makin cepat)
-        for (float e = 0f; e < pickupFlyTime; e += Time.unscaledDeltaTime)
+        for (float e = 0; e < pickupFlyTime; e += Time.unscaledDeltaTime)
         {
             float t = e / pickupFlyTime;
             float k = t * t;
@@ -1222,60 +847,67 @@ public class Menu_UI : MonoBehaviour
             fx.localScale = Vector3.one * Mathf.Lerp(1f, pickupEndScale, k);
             yield return null;
         }
-
         Destroy(fx.gameObject);
-        punchStart = Time.unscaledTime; // backpack bounce + membesar (dianimasikan di Update)
-        PlayPickupSfx();                // bunyi saat item tiba di Backpack
+        punchStart = Time.unscaledTime;
+        PlayPickupSfx();
     }
-
-    // SFX pickup lewat Audio_Manager (ikut slider SFX). Kosong = tidak ada suara.
     void PlayPickupSfx()
     {
-        if (pickupSfx == null) return;
-        if (Audio_Manager.Instance == null) return;
-
+        if (pickupSfx == null || Audio_Manager.Instance == null) return;
         float pitch = pickupSfxPitch;
-        if (pickupSfxPitchRandom > 0f)
-            pitch += Random.Range(-pickupSfxPitchRandom, pickupSfxPitchRandom);
+        if (pickupSfxPitchRandom > 0f) pitch += Random.Range(-pickupSfxPitchRandom, pickupSfxPitchRandom);
         Audio_Manager.Instance.PlaySFX(pickupSfx, pickupSfxVolume, pitch);
     }
 
-    // =====================================================
-    // UPDATE: animasi saja (tidak ada shortcut keyboard; menu dibuka lewat klik top bar).
-    // Shortcut item X / V ada di Player_Inventory.
-    // =====================================================
-    float clockT;
+    static bool ConsumeKeyDown(int offset)
+    {
+#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
+        var k = UnityEngine.InputSystem.Keyboard.current;
+        if (k == null) return false;
+        switch (offset)
+        {
+            case 0: return k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame;
+            case 1: return k.digit3Key.wasPressedThisFrame || k.numpad3Key.wasPressedThisFrame;
+        }
+        return false;
+#else
+        return Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha2 + offset))
+            || Input.GetKeyDown((KeyCode)((int)KeyCode.Keypad2 + offset));
+#endif
+    }
+    bool ConsumeFirstUsable(Item_Type type)
+    {
+        if (inventory == null) return false;
+        for (int i = 0; i < inventory.slots.Count; i++)
+        {
+            var s = inventory.slots[i];
+            if (s.IsEmpty || s.item.type != type) continue;
+            if (!inventory.CanUse(s.item)) continue;
+            inventory.ConsumeAt(i);
+            return true;
+        }
+        return false;
+    }
+
     void Update()
     {
-        float t = Time.unscaledTime;
-        for (int i = 0; i < bobbers.Count; i++)
-        {
-            float p = ((t + 1.2f * i) % 3.6f) / 3.6f;
-            bobbers[i].anchoredPosition = new Vector2(0, 4f * (0.5f - 0.5f * Mathf.Cos(2 * Mathf.PI * p)));
-        }
+        float dt = Time.unscaledDeltaTime;
 
-        // ikon Backpack membesar lalu bergetar kembali ke normal setiap item tiba
+        if (modal != null && modal.gameObject.activeSelf && modalGroup.alpha < 1f)
+            modalGroup.alpha = Mathf.MoveTowards(modalGroup.alpha, 1f, dt / 0.18f);
+
         if (backpackIcon != null)
         {
-            float pt = t - punchStart;
+            float pt = Time.unscaledTime - punchStart;
             float sc = 1f;
             if (pt < 0.9f) sc = 1f + (backpackPunchScale - 1f) * Mathf.Exp(-6f * pt) * Mathf.Cos(pt * 16f);
             backpackIcon.localScale = Vector3.one * sc;
         }
 
-        for (int i = 0; i < heartImgs.Count; i++)
+        if (handleConsumeHotkeys && inventory != null && !IsOpen && !playerDead)
         {
-            if (i >= heartsFull) { heartImgs[i].rectTransform.localScale = Vector3.one; continue; }
-            float s = Mathf.Sin((t - i * 0.15f) * (2 * Mathf.PI / 2.3f) * 0.5f);
-            heartImgs[i].rectTransform.localScale = Vector3.one * (1 + 0.14f * s * s);
+            if (ConsumeKeyDown(0)) ConsumeFirstUsable(Item_Type.Food);
+            if (ConsumeKeyDown(1)) ConsumeFirstUsable(Item_Type.Drink);
         }
-        clockT += Time.unscaledDeltaTime;
-        if (clockT > 15f && timeText != null) { clockT = 0; timeText.text = System.DateTime.Now.ToString("HH:mm"); }
-    }
-
-    // Hanya dipakai saat testing tanpa Player_Health (geser slider heartsFull di Inspector).
-    void OnValidate()
-    {
-        if (heartImgs.Count == HeartCount && playerHealth == null) RefreshHearts();
     }
 }
