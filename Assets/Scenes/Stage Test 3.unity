@@ -1559,22 +1559,19 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   cratePrefab: {fileID: 5976416963998909186, guid: 4ad71ba92bd3cc04c9c1b4b5bcc98ba6, type: 3}
   goldenCratePrefab: {fileID: 5976416963998909186, guid: e47a3b6eb97f29b4794320e5c6e2b362, type: 3}
-  guaranteeOneGolden: 1
-  goldenChance: 0.05
-  initialCount: 12
-  maxAlive: 15
-  spawnOnStart: 1
-  respawn: 1
-  respawnInterval: 10
-  respawnOffscreenOnly: 1
-  offscreenMargin: 1.5
-  edgeMargin: 1.5
+  minCratesPerIsland: 0
+  maxCratesPerIsland: 5
+  useStageMultiplier: 1
+  guaranteeGoldenOnStartIsland: 1
+  goldenChance: 0.01
+  islandEdgeInset: 2
   minCrateDistance: 3
   minPlayerDistance: 4
   maxAttempts: 30
+  refill: 0
+  refillInterval: 20
+  offscreenMargin: 1.5
   player: {fileID: 317271925}
-  useFixedSeed: 0
-  seed: 1234
 --- !u!4 &735012816
 Transform:
   m_ObjectHideFlags: 0
@@ -2454,22 +2451,18 @@ MonoBehaviour:
   - {fileID: 1664187654628638429, guid: 2facae5568284d741b91ae41278d7989, type: 3}
   player: {fileID: 317271925}
   playerTag: Player
-  spawnInterval: 3
-  intervalRandom: 1
-  spawnPerTick: 1
-  initialCount: 3
-  maxAlive: 12
-  maxAliveGrowthPerMinute: 2
-  minDistance: 8
-  maxDistance: 12
-  spawnOutsideCamera: 1
+  minZombiesPerIsland: 5
+  maxZombiesPerIsland: 20
+  useStageMultiplier: 1
+  spawnOnStartIsland: 1
+  islandEdgeInset: 1.5
+  minPlayerDistance: 6
+  preferOutsideCamera: 1
   cameraMargin: 1.5
-  limitToArea: 0
-  areaMin: {x: -50, y: -50}
-  areaMax: {x: 50, y: 50}
-  spawnPoints: []
+  maxAttempts: 40
   container: {fileID: 0}
-  maxTries: 10
+  despawnDistance: 70
+  despawnCheckInterval: 1
 --- !u!4 &1198765608
 Transform:
   m_ObjectHideFlags: 0
@@ -2529,7 +2522,7 @@ MonoBehaviour:
   blockedRatio: 0.9
   landMaxWaterAlpha: 0.05
   landSearchAttempts: 30
-  drawWaterGizmo: 1
+  drawWaterGizmo: 0
   gizmoRadiusCells: 16
 --- !u!4 &1367674927
 Transform:
@@ -2557,6 +2550,8 @@ GameObject:
   - component: {fileID: 1651462791}
   - component: {fileID: 1651462790}
   - component: {fileID: 1651462792}
+  - component: {fileID: 1651462794}
+  - component: {fileID: 1651462793}
   m_Layer: 0
   m_Name: Map
   m_TagString: Untagged
@@ -2824,8 +2819,8 @@ MonoBehaviour:
   followTarget: {fileID: 0}
   alignOriginToPlayer: 1
   regionSize: 36
-  minIslandRadius: 6
-  maxIslandRadius: 9
+  minIslandRadius: 3
+  maxIslandRadius: 20
   edgeRoughness: 0.25
   maxStretch: 0
   centerJitter: 0.1
@@ -2841,8 +2836,8 @@ MonoBehaviour:
   enableShoreBlend: 1
   shoreFadeWidth: 1
   shoreFadeCurve: 1
-  shoreFieldResolution: 8
-  shoreBakeResolution: 128
+  shoreFieldResolution: 4
+  shoreBakeResolution: 64
   enableWaves: 1
   waveShader: {fileID: 4800000, guid: d61d6e0752ac4e54585742b8b33768a5, type: 3}
   waveAmplitude: 0.015
@@ -2859,6 +2854,42 @@ MonoBehaviour:
   sortingLayerName: Default
   sortingOrder: -100
   generateOnStart: 1
+--- !u!114 &1651462793
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1651462789}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b2c6b826b16a53b4f9d0dbd637bf4527, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  panelColor: {r: 0, g: 0, b: 0, a: 1}
+  sortingOrder: 100
+  labelFontSize: 56
+  labelColor: {r: 1, g: 1, b: 1, a: 0.9}
+--- !u!114 &1651462794
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1651462789}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2871f06a6e3d6954cb8a50ae48d8d242, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  zone: {fileID: 1651462792}
+  player: {fileID: 317271925}
+  exitMargin: 1.5
+  arrivalInset: 3
+  roomMargin: 6
+  slideTime: 0.4
+  holdTime: 0.25
+  showLabel: 1
 --- !u!1 &1980417598
 GameObject:
   m_ObjectHideFlags: 0
