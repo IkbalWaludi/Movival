@@ -1,7 +1,9 @@
 using UnityEngine;
 
 /// <summary>
-/// Menyalin batas tanah dari Map_Bounds ke CameraFollow, supaya kamera tidak menampilkan area kosong.
+/// Menyalin batas kamera dari Map_Bounds ke CameraFollow, supaya kamera tidak menampilkan area kosong.
+/// Batas yang dipakai = Map_Bounds.CameraRect: di mode ROOM itu persegi ruangan (kamera berhenti di tepi map,
+/// player masih bebas berjalan keluar layar), selain itu sama dengan GroundRect.
 /// Tempelkan di GameObject kamera (yang punya CameraFollow). Hapus file ini kalau tidak memakai CameraFollow.
 /// </summary>
 [RequireComponent(typeof(CameraFollow))]
@@ -24,17 +26,25 @@ public class Map_Bounds_CameraLink : MonoBehaviour
         }
 
         m.BoundsChanged += Apply;
+        m.CameraRectChanged += Apply;
         if (m.IsReady) Apply();
     }
 
     private void OnDestroy()
     {
-        if (Map_Bounds.Instance != null) Map_Bounds.Instance.BoundsChanged -= Apply;
+        Map_Bounds m = Map_Bounds.Instance;
+        if (m == null) return;
+
+        m.BoundsChanged -= Apply;
+        m.CameraRectChanged -= Apply;
     }
 
     private void Apply()
     {
-        Rect g = Map_Bounds.Instance.GroundRect;
+        Map_Bounds m = Map_Bounds.Instance;
+        if (m == null || cam == null) return;
+
+        Rect g = m.CameraRect;
 
         cam.useBounds = true;
         cam.minBounds = g.min;

@@ -9,10 +9,16 @@ using UnityEngine.Tilemaps;
 /// MODE INFINITE (otomatis kalau Source = GroundGenerator dan yang dipakai Ground_Generator_Zone):
 /// - Tidak ada batas map. Player boleh berjalan ke mana saja, hanya air yang memblokir.
 /// - GroundRect / WalkRect = persegi dari chunk yang sedang dimuat (bergerak mengikuti player, diperbarui
-///   tiap chunk dimuat/dibuang). Script lama yang memakai WalkRect (Map_Bounds_Clamp, Crate_Spawner,
-///   Map_Bounds_CameraLink) tetap jalan: persegi ini selalu mengelilingi player dengan margin beberapa chunk.
+///   tiap chunk dimuat/dibuang). Script lama yang memakai WalkRect (Map_Bounds_Clamp, Crate_Spawner)
+///   tetap jalan: persegi ini selalu mengelilingi player dengan margin beberapa chunk.
 /// - IsOutsideWalkArea selalu false, jadi player tidak pernah berhenti karena "tepi map".
 /// - RandomPoint() menghindari air. Untuk spawner ada juga TryGetLandPointAround().
+///
+/// BATAS KAMERA (v3.5.18, mode ROOM):
+/// - CameraRect = batas yang dipakai kamera (lewat Map_Bounds_CameraLink). Defaultnya sama dengan GroundRect.
+/// - Island_Room_Manager memanggil SetCameraRect(persegi ruangan), jadi kamera berhenti di tepi ruangan sementara
+///   WalkRect (batas jalan player) tetap persegi chunk: player bebas berjalan keluar layar lewat jalan.
+/// - ClearCameraRect() mengembalikan CameraRect ke GroundRect.
 ///
 /// Blokir Air:
 /// - IsWater(posisi)                    : apakah titik dunia sudah melewati garis pantai (transisi pasir -> air).
@@ -84,6 +90,15 @@ public class Map_Bounds : MonoBehaviour
     public Rect GroundRect { get; private set; }
     public Rect WalkRect { get; private set; }
 
+    /// <summary>
+    /// Batas yang dipakai kamera (Map_Bounds_CameraLink). Sama dengan GroundRect kecuali ada SetCameraRect
+    /// (mode ROOM: persegi ruangan). Tidak memengaruhi gerak player (WalkRect tetap).
+    /// </summary>
+    public Rect CameraRect { get { return hasCameraRect ? cameraRect : GroundRect; } }
+
+    /// <summary>True kalau batas kamera sedang diganti lewat SetCameraRect.</summary>
+    public bool HasCameraRectOverride { get { return hasCameraRect; } }
+
     /// <summary>True kalau memakai Ground_Generator_Zone (map tanpa batas). Tidak ada batas map, hanya air.</summary>
     public bool IsInfinite
     {
@@ -92,6 +107,9 @@ public class Map_Bounds : MonoBehaviour
 
     /// <summary>Dipanggil setiap batas selesai dihitung (tanah jadi, chunk berubah, atau Refresh()).</summary>
     public event System.Action BoundsChanged;
+
+    /// <summary>Dipanggil saat batas kamera diganti (SetCameraRect) atau dikembalikan (ClearCameraRect).</summary>
+    public event System.Action CameraRectChanged;
 
     // Generator yang sedang didengarkan (salah satu saja yang terisi)
     private Ground_Generator_Zone zone;
@@ -103,6 +121,10 @@ public class Map_Bounds : MonoBehaviour
     // Hasil pencarian otomatis
     private Ground_Generator_Zone cachedZone;
     private Ground_Generator cachedGen;
+
+    // Batas kamera terpisah (mode ROOM)
+    private bool hasCameraRect;
+    private Rect cameraRect;
 
     private void Awake()
     {
@@ -182,6 +204,7 @@ public class Map_Bounds : MonoBehaviour
         if (gen != null) gen.Generated -= OnGroundGenerated;
         if (Instance == this) Instance = null;
         BoundsChanged = null;
+        CameraRectChanged = null;
     }
 
     private void OnGroundGenerated()
@@ -199,6 +222,27 @@ public class Map_Bounds : MonoBehaviour
         WalkRect = Inset(ground, walkInset);
         IsReady = true;
         BoundsChanged?.Invoke();
+    }
+
+    // ===== Batas kamera (mode ROOM) =====
+
+    /// <summary>
+    /// Ganti batas kamera dengan persegi r (posisi dunia). Hanya memengaruhi kamera (CameraRect),
+    /// tidak WalkRect / GroundRect, jadi player tetap bebas berjalan di luar persegi ini.
+    /// </summary>
+    public void SetCameraRect(Rect r)
+    {
+        hasCameraRect = true;
+        cameraRect = r;
+        CameraRectChanged?.Invoke();
+    }
+
+    /// <summary>Kembalikan batas kamera ke GroundRect.</summary>
+    public void ClearCameraRect()
+    {
+        if (!hasCameraRect) return;
+        hasCameraRect = false;
+        CameraRectChanged?.Invoke();
     }
 
     // ===== Fungsi bantu (bisa dipanggil dari script lain) =====
@@ -485,7 +529,8 @@ public class Map_Bounds : MonoBehaviour
         return true;
     }
 
-    // ===== Gizmo: hijau = tanah yang dimuat, kuning = area jalan, biru = air di sekitar kamera (saat Play) =====
+    // ===== Gizmo: hijau = tanah yang dimuat, kuning = area jalan, cyan = batas kamera (mode ROOM),
+    //              biru = air di sekitar kamera (saat Play) =====
 
     private void OnDrawGizmos()
     {
@@ -496,6 +541,12 @@ public class Map_Bounds : MonoBehaviour
         DrawRect(g);
         Gizmos.color = Color.yellow;
         DrawRect(w);
+
+        if (hasCameraRect)
+        {
+            Gizmos.color = Color.cyan;
+            DrawRect(cameraRect);
+        }
 
         if (!drawWaterGizmo || !Application.isPlaying) return;
         if (waterZone == null || !waterZone.HasGenerated || !waterZone.HasWater) return;

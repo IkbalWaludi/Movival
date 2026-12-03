@@ -4,17 +4,22 @@ using UnityEngine;
 using UnityEngine.Tilemaps;
 
 /// <summary>
-/// Generator pulau INFINITE: pulau kecil-medium (rumput + pantai pasir) yang dikelilingi air dan
-/// dihubungkan jalan kecil (jalur pasir / tile jalan) yang melintasi air.
+/// Generator pulau: pulau (rumput + pantai pasir) yang dikelilingi air.
 ///
-/// CARA KERJA
-///  - Dunia dibagi jadi "region" (Region Size sel). Tiap region punya satu pulau dengan posisi, ukuran, dan
-///    bentuk yang diundi dari hash(seed, region). Jadi dunia deterministik: seed sama = dunia sama.
-///  - Region (0,0) selalu berisi pulau awal tepat di titik asal generator (di-align ke player kalau Align Origin To Player aktif).
-///  - Antar pulau ada jalan kecil. Tiap pulau PASTI punya jalan menuju pulau yang lebih dekat ke pulau awal,
-///    jadi semua pulau pasti bisa dijangkau. Ditambah jalan ekstra acak (Extra Connection Chance) supaya ada percabangan/loop.
-///  - Map dibangun per chunk (Chunk Size x Chunk Size sel) di sekitar player/kamera, chunk yang jauh dibuang (streaming).
-///  - Jalan: gradien pantai (air memudar halus) dan efek gelombang tetap bekerja, tanpa sambungan antar chunk.
+/// DUA MODE
+///  - MODE INFINITE (lama): dunia dibagi "region" (36 sel). Tiap region punya satu pulau, dihubungkan jalan kecil
+///    di atas air. Map dibangun per chunk di sekitar player (streaming).
+///  - MODE ROOM (v3.5.18+, diatur Island_Room_Manager lewat SetRoomMode): hanya SATU pulau di origin, dengan
+///    4 jalan PENDEK (kanan / kiri / atas / bawah) dari tepi pulau. Tidak ada pulau tetangga.
+///
+/// BENTUK PULAU (HARDCODED, v3.5.19)
+///  - Bentuk dipilih dari daftar tetap di kode: Round, Oval, Peanut, LShape, Cross, Crescent, Lagoon, Clover, Slab.
+///  - Ukuran, peluang tiap bentuk, kekasaran tepi, lebar pantai: semuanya konstanta di bagian
+///    "BENTUK PULAU (HARDCODED)" di bawah, sengaja TIDAK tampil di Inspector.
+///  - Bentuk, ukuran, rotasi, dan cermin diundi dari hash(seed, region), jadi seed sama = pulau sama.
+///  - Pulau awal (region 0,0 di mode infinite; ruangan (0,0) di mode room) selalu bentuk Round, supaya player
+///    tidak pernah mulai di air / danau.
+///  - Tiap bentuk ditulis sebagai signed distance field (SDF), jadi IslandElev = jarak (sel) ke tepi pulau.
 ///
 /// Butuh sprite sheet:
 ///  - Rumput    : di-slice 3 x 3 (1-2 sheet)
@@ -23,7 +28,7 @@ using UnityEngine.Tilemaps;
 ///  - Jalan     : (opsional) sheet tile jalan di-slice, kalau kosong jalan memakai tile pasir
 ///  - Air       : SATU gambar utuh (mis. 1536 x 1356 px, 256 PPU), dipotong otomatis saat runtime per sel
 ///
-/// Koordinat sel: sel (0,0) = sel yang kiri-bawahnya ada di posisi GameObject ini. Sel bisa negatif (infinite).
+/// Koordinat sel: sel (0,0) = sel yang kiri-bawahnya ada di posisi GameObject ini. Sel bisa negatif.
 /// Untuk Map_Bounds pakai WaterAlphaAtWorld(Vector2) / IsWaterAtWorld(Vector2).
 /// </summary>
 public partial class Ground_Generator_Zone : MonoBehaviour
@@ -41,6 +46,40 @@ public partial class Ground_Generator_Zone : MonoBehaviour
     private const int CleanIter = 3;
 
     private const byte KWater = 0, KSand = 1, KGrass = 2, KPath = 3;
+
+    // ===================== BENTUK PULAU (HARDCODED) =====================
+    // Semua angka di bawah sengaja tidak tampil di Inspector. Ubah langsung di sini kalau perlu.
+
+    /// <summary>Daftar bentuk pulau.</summary>
+    public enum IslandShape { Round, Oval, Peanut, LShape, Cross, Crescent, Lagoon, Clover, Slab }
+
+    /// <summary>Jarak antar pusat pulau di mode infinite (sel, genap).</summary>
+    private const int RegionSizeConst = 36;
+    /// <summary>Radius dasar pulau (sel). Dikali ShapeSize per bentuk.</summary>
+    private const float MinRadius = 9f;
+    private const float MaxRadius = 11.5f;
+    /// <summary>Posisi radius pulau awal di antara Min dan Max (0..1).</summary>
+    private const float StartRadiusT = 0.75f;
+    /// <summary>Bentuk pulau awal.</summary>
+    private const IslandShape StartShape = IslandShape.Round;
+    /// <summary>Seberapa bergelombang tepi pulau (sel, ke dalam dan ke luar).</summary>
+    private const float Roughness = 1.2f;
+    /// <summary>Frekuensi noise tepi (makin besar makin rapat gelombangnya).</summary>
+    private const float NoiseFreq = 0.12f;
+    /// <summary>Pergeseran acak pusat pulau di mode infinite (bagian dari ukuran region).</summary>
+    private const float CenterJitter = 0.1f;
+    /// <summary>Lebar minimal pantai pasir antara rumput dan air (sel).</summary>
+    private const int SandMargin = 3;
+    /// <summary>Tambahan lebar pantai acak (sel).</summary>
+    private const float BeachVariation = 1.5f;
+
+    // Per bentuk (urutan sama dengan enum IslandShape):
+    /// <summary>Jarak terjauh bentuk dari pusat, dalam satuan radius (tanpa noise).</summary>
+    private static readonly float[] ShapeExtent = { 1.00f, 1.35f, 1.30f, 1.60f, 1.25f, 1.10f, 1.15f, 1.20f, 1.32f };
+    /// <summary>Pengali radius supaya luas tiap bentuk kira-kira setara.</summary>
+    private static readonly float[] ShapeSize = { 1.00f, 0.90f, 0.95f, 0.85f, 0.95f, 1.05f, 1.05f, 1.00f, 0.95f };
+    /// <summary>Bobot peluang tiap bentuk muncul.</summary>
+    private static readonly int[] ShapeWeight = { 2, 2, 2, 1, 1, 1, 1, 1, 2 };
 
     // ===================== INSPECTOR =====================
 
@@ -65,7 +104,7 @@ public partial class Ground_Generator_Zone : MonoBehaviour
     [Header("Infinite Streaming")]
     [Tooltip("Ukuran satu chunk (sel). Makin kecil makin ringan per chunk, tapi makin banyak chunk.")]
     [Range(8, 32)] public int chunkSize = 16;
-    [Tooltip("Jumlah chunk yang dimuat di sekitar target ke segala arah. 3 = area 7 x 7 chunk.")]
+    [Tooltip("Jumlah chunk yang dimuat di sekitar target ke segala arah. 3 = area 7 x 7 chunk. Di mode room dihitung otomatis.")]
     [Range(1, 8)] public int loadRadius = 3;
     [Tooltip("Maksimal chunk yang dibuat per frame (supaya tidak patah-patah saat berjalan).")]
     [Range(1, 8)] public int maxChunksPerFrame = 2;
@@ -74,32 +113,12 @@ public partial class Ground_Generator_Zone : MonoBehaviour
     [Tooltip("Pindahkan generator ke posisi player saat generate, jadi pulau awal selalu tepat di bawah player.")]
     public bool alignOriginToPlayer = true;
 
-    [Header("Pulau")]
-    [Tooltip("Jarak antar pusat pulau (sel). Makin besar makin panjang jalan penghubung. Dibulatkan ke genap.")]
-    [Range(20, 80)] public int regionSize = 36;
-    [Tooltip("Radius minimal pulau (sel). 5-6 = pulau kecil.")]
-    [Range(3f, 20f)] public float minIslandRadius = 6f;
-    [Tooltip("Radius maksimal pulau (sel). 9-12 = pulau medium. Otomatis dibatasi supaya pulau tidak saling menempel (naikkan Region Size kalau mau lebih besar).")]
-    [Range(3f, 20f)] public float maxIslandRadius = 9f;
-    [Tooltip("Seberapa bergelombang tepi pulau. 0 = bulat halus.")]
-    [Range(0f, 0.5f)] public float edgeRoughness = 0.2f;
-    [Tooltip("Pulau dibuat lonjong secara acak. 0 = bulat, makin besar makin lonjong.")]
-    [Range(0f, 0.3f)] public float maxStretch = 0.2f;
-    [Tooltip("Pusat pulau digeser acak dari grid region (bagian dari Region Size).")]
-    [Range(0f, 0.2f)] public float centerJitter = 0.1f;
-
-    [Header("Pantai Pasir")]
-    [Tooltip("Lebar minimal pantai pasir antara rumput dan air (sel). Minimal 3 supaya rumput tidak menyentuh air.")]
-    [Range(2, 6)] public int sandMargin = 3;
-    [Tooltip("Tambahan lebar pantai acak (sel).")]
-    [Range(0f, 3f)] public float beachVariation = 1.5f;
-
-    [Header("Jalan Penghubung")]
-    [Tooltip("Lebar jalan (sel). Minimal 2 supaya tidak tertutup air akibat gradien pantai.")]
+    [Header("Jalan")]
+    [Tooltip("Lebar jalan (sel). Minimal 2 supaya tidak tertutup air akibat gradien pantai. Di mode room minimal 3.")]
     [Range(2f, 5f)] public float pathWidth = 2f;
-    [Tooltip("Seberapa melengkung jalan (bagian dari panjang jalan). 0 = lurus.")]
+    [Tooltip("Mode infinite: seberapa melengkung jalan (bagian dari panjang jalan). 0 = lurus.")]
     [Range(0f, 0.4f)] public float pathWiggle = 0.15f;
-    [Tooltip("Peluang jalan ekstra (percabangan/loop) selain jalan wajib yang menjamin semua pulau terhubung.")]
+    [Tooltip("Mode infinite: peluang jalan ekstra (percabangan/loop) selain jalan wajib.")]
     [Range(0f, 1f)] public float extraConnectionChance = 0.35f;
 
     [Header("Air")]
@@ -113,13 +132,13 @@ public partial class Ground_Generator_Zone : MonoBehaviour
 
     [Header("Gradien Pantai (pasir <-> air, halus seperti blur)")]
     public bool enableShoreBlend = true;
-    [Tooltip("Lebar area pudar dari pasir penuh sampai air penuh (sel). Disarankan lebih kecil dari Sand Margin.")]
+    [Tooltip("Lebar area pudar dari pasir penuh sampai air penuh (sel). Disarankan lebih kecil dari lebar pantai (3).")]
     [Range(0.4f, 4f)] public float shoreFadeWidth = 1.5f;
     [Tooltip("1 = normal. Di atas 1 = air lebih transparan. Di bawah 1 = air lebih dominan.")]
     [Range(0.5f, 2f)] public float shoreFadeCurve = 1f;
     [Tooltip("Resolusi field halus per sel. Makin besar makin halus tapi makin berat.")]
     [Range(4, 16)] public int shoreFieldResolution = 8;
-    [Tooltip("Resolusi maksimal (piksel) texture air di sel pantai. Hemat memori untuk map infinite. 0 = pakai resolusi asli.")]
+    [Tooltip("Resolusi maksimal (piksel) texture air di sel pantai. Hemat memori. 0 = pakai resolusi asli.")]
     [Range(0, 256)] public int shoreBakeResolution = 128;
 
     [Header("Efek Gelombang Air (subtle)")]
@@ -152,16 +171,19 @@ public partial class Ground_Generator_Zone : MonoBehaviour
 
     public bool HasGenerated { get; private set; }
 
-    /// <summary>Persegi world dari semua chunk yang sedang dimuat (berubah saat player berjalan).</summary>
+    /// <summary>Persegi world dari semua chunk yang sedang dimuat.</summary>
     public Rect GroundWorldRect { get; private set; }
 
-    /// <summary>Selalu true: map ini tidak punya batas.</summary>
+    /// <summary>Selalu true: map ini tidak punya batas persegi tetap.</summary>
     public bool IsInfinite { get { return true; } }
 
     public bool HasWater { get { return WaterActive; } }
 
     /// <summary>Jumlah sel pantai bergradien di chunk yang sedang dimuat.</summary>
     public int ShoreCellCount { get; private set; }
+
+    /// <summary>Bentuk pulau di region (0,0) (di mode room = pulau yang sedang tampil).</summary>
+    public IslandShape CurrentIslandShape { get { return GetIsland(0, 0).shape; } }
 
     /// <summary>Dipanggil sekali setelah generate awal selesai.</summary>
     public event System.Action Generated;
@@ -184,7 +206,14 @@ public partial class Ground_Generator_Zone : MonoBehaviour
 
     private class Island
     {
-        public float cx, cy, ax, ay, cos, sin, minAxis, reach, ox, oy;
+        public float cx, cy;        // pusat (sel global)
+        public float scale;         // radius dasar (sel)
+        public float cos, sin;      // rotasi
+        public bool flip;           // dicerminkan
+        public IslandShape shape;
+        public float extent;        // jarak terjauh bentuk dari pusat (sel, tanpa noise)
+        public float reach;         // radius pembatas (sel); di luar ini pasti air
+        public float ox, oy;        // offset noise tepi
     }
 
     private class PathEdge
@@ -222,6 +251,9 @@ public partial class Ground_Generator_Zone : MonoBehaviour
     private Vector2Int lastCenter = new Vector2Int(int.MinValue, int.MinValue);
     private bool streamDirty;
 
+    // Batas dunia (sel) dari origin untuk mode infinite. 0 = tanpa batas. Tidak direset oleh Clear().
+    private float roomLimitCells;
+
     // Variasi yang valid (dihitung saat generate)
     private WeightedSprite[] validGrass, validSand, validPath;
     private float totalGrass, totalSand, totalPath;
@@ -251,7 +283,7 @@ public partial class Ground_Generator_Zone : MonoBehaviour
         }
     }
 
-    private int RegionSize { get { return Mathf.Max(16, (regionSize / 2) * 2); } }
+    private int RegionSize { get { return RegionSizeConst; } }
     private int Pad { get { return Mathf.Max(CleanIter + 1, Mathf.CeilToInt(shoreFadeWidth) + 2); } }
 
     // ===================== UNITY =====================
@@ -386,7 +418,10 @@ public partial class Ground_Generator_Zone : MonoBehaviour
         HasGenerated = true;
 
         Debug.Log($"[Ground_Generator_Zone] Selesai. Chunk dimuat: {chunks.Count}. Seed {seed}. " +
-                  (WaterActive ? "Air aktif." : "Tanpa air (Sheet Water kosong / Enable Water mati)."), this);
+                  $"Pulau (0,0): {GetIsland(0, 0).shape}. " +
+                  (WaterActive ? "Air aktif." : "Tanpa air (Sheet Water kosong / Enable Water mati).") +
+                  (roomMode ? $" Mode room, jalan {roomPathLength:0.#} sel." : "") +
+                  (!roomMode && roomLimitCells > 0f ? $" Batas: +/-{roomLimitCells:0.#} sel." : ""), this);
         Generated?.Invoke();
     }
 
@@ -409,8 +444,8 @@ public partial class Ground_Generator_Zone : MonoBehaviour
         }
         if (enableWater && sheetWater == null)
             Debug.LogWarning("[Ground_Generator_Zone] 'Enable Water' aktif tapi 'Sheet Water' kosong. Map dibuat tanpa air.", this);
-        if (shoreFadeWidth > sandMargin)
-            Debug.LogWarning("[Ground_Generator_Zone] 'Shore Fade Width' lebih besar dari 'Sand Margin', gradien bisa mengenai rumput.", this);
+        if (shoreFadeWidth > SandMargin)
+            Debug.LogWarning($"[Ground_Generator_Zone] 'Shore Fade Width' lebih besar dari lebar pantai ({SandMargin}), gradien bisa mengenai rumput.", this);
 
         return true;
     }
@@ -490,6 +525,13 @@ public partial class Ground_Generator_Zone : MonoBehaviour
     {
         if (gridComp == null) return;
 
+        // Mode ROOM: hanya chunk yang menutupi persegi ruangan (pulau + jalan + area kamera), tanpa streaming
+        if (roomMode)
+        {
+            UpdateRoomChunks(all);
+            return;
+        }
+
         Vector2Int c = CenterChunk();
         if (!all && c == lastCenter && !streamDirty) return;
 
@@ -534,9 +576,51 @@ public partial class Ground_Generator_Zone : MonoBehaviour
         }
     }
 
+    private void UpdateRoomChunks(bool all)
+    {
+        if (!all && !streamDirty) return;
+
+        RoomLayout L = GetRoomLayout();
+        int C = chunkSize;
+        int cx0 = FloorDiv(L.cellX0, C), cx1 = FloorDiv(L.cellX1 - 1, C);
+        int cy0 = FloorDiv(L.cellY0, C), cy1 = FloorDiv(L.cellY1 - 1, C);
+
+        missing.Clear();
+        for (int cy = cy0; cy <= cy1; cy++)
+            for (int cx = cx0; cx <= cx1; cx++)
+                if (!chunks.ContainsKey(Key(cx, cy)))
+                    missing.Add(new Vector2Int(cx, cy));
+
+        int budget = all ? int.MaxValue : Mathf.Max(1, maxChunksPerFrame);
+        int built = 0;
+        for (int k = 0; k < missing.Count && built < budget; k++)
+        {
+            BuildChunk(missing[k].x, missing[k].y);
+            built++;
+        }
+        streamDirty = missing.Count > built;
+
+        if (built > 0)
+        {
+            UpdateRect();
+            RecountShore();
+            if (!all) ChunksChanged?.Invoke();
+        }
+    }
+
     private void UpdateRect()
     {
         if (chunks.Count == 0 || rootT == null) return;
+
+        // Mode ROOM: persegi tanah = persegi ruangan (bukan persegi chunk), dipakai Map_Bounds sebagai WalkRect
+        if (roomMode)
+        {
+            RoomLayout L = GetRoomLayout();
+            Vector2 ra = CellToWorld(new Vector2(L.cellX0, L.cellY0));
+            Vector2 rb = CellToWorld(new Vector2(L.cellX1, L.cellY1));
+            GroundWorldRect = Rect.MinMaxRect(Mathf.Min(ra.x, rb.x), Mathf.Min(ra.y, rb.y), Mathf.Max(ra.x, rb.x), Mathf.Max(ra.y, rb.y));
+            return;
+        }
 
         int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
         foreach (Chunk ch in chunks.Values)
@@ -625,6 +709,9 @@ public partial class Ground_Generator_Zone : MonoBehaviour
                 int gx = ccx * C + ci, gy = ccy * C + cj;
                 int idx = ci + cj * C;
                 byte k = kind[i + j * W];
+
+                // Mode ROOM: sel di luar persegi ruangan tidak digambar sama sekali
+                if (roomMode && !InRoomRect(gx, gy)) continue;
 
                 if (k == KGrass)
                 {
@@ -823,35 +910,71 @@ public partial class Ground_Generator_Zone : MonoBehaviour
         return Mathf.Lerp(Mathf.Lerp(a, b, fx), Mathf.Lerp(c, d, fx), fy);
     }
 
+    // ===================== BENTUK PULAU =====================
+
+    private static IslandShape PickShape(float h)
+    {
+        int total = 0;
+        for (int i = 0; i < ShapeWeight.Length; i++) total += Mathf.Max(0, ShapeWeight[i]);
+        if (total <= 0) return IslandShape.Round;
+
+        float r = h * total;
+        int acc = 0;
+        for (int i = 0; i < ShapeWeight.Length; i++)
+        {
+            acc += Mathf.Max(0, ShapeWeight[i]);
+            if (r < acc) return (IslandShape)i;
+        }
+        return (IslandShape)(ShapeWeight.Length - 1);
+    }
+
+    /// <summary>Radius pembatas terbesar dari semua bentuk (sel), dipakai untuk menghitung area yang harus dimuat.</summary>
+    private static float MaxShapeReach()
+    {
+        float best = 0f;
+        for (int i = 0; i < ShapeExtent.Length; i++)
+            best = Mathf.Max(best, ShapeExtent[i] * ShapeSize[i] * MaxRadius);
+        return best + Roughness + 1.5f;
+    }
+
     private Island GetIsland(int rx, int ry)
     {
         long key = Key(rx, ry);
         if (islands.TryGetValue(key, out Island isl)) return isl;
 
         int S = RegionSize;
-        float jr = S * centerJitter;
         bool origin = rx == 0 && ry == 0;
+        float jr = roomMode ? 0f : S * CenterJitter;
 
         isl = new Island();
         isl.cx = rx * S + (origin ? 0f : (Hash01(rx, ry, 1) * 2f - 1f) * jr);
         isl.cy = ry * S + (origin ? 0f : (Hash01(rx, ry, 2) * 2f - 1f) * jr);
 
-        float stretchMax = 1f + maxStretch;
-        float allowed = (S * 0.5f - jr - 1f) / ((1f + edgeRoughness) * stretchMax);
-        float lo = Mathf.Min(minIslandRadius, allowed);
-        float hi = Mathf.Min(Mathf.Max(minIslandRadius, maxIslandRadius), allowed);
-        float t = origin ? 0.75f : Hash01(rx, ry, 3); // pulau awal selalu cukup besar
-        float radius = Mathf.Lerp(lo, hi, t);
+        // Pulau awal: mode infinite = region (0,0); mode room = ruangan (0,0) (diberi tahu lewat SetRoomStartIsland)
+        bool isStart = origin && (!roomMode || roomIsStart);
 
-        float aspect = 1f + maxStretch * (Hash01(rx, ry, 4) * 2f - 1f);
-        isl.ax = radius * aspect;
-        isl.ay = radius * (2f - aspect);
+        IslandShape shape = isStart ? StartShape : PickShape(Hash01(rx, ry, 8));
+        int si = (int)shape;
 
-        float ang = Hash01(rx, ry, 5) * Mathf.PI;
+        float t = isStart ? StartRadiusT : Hash01(rx, ry, 3);
+        float radius = Mathf.Lerp(MinRadius, MaxRadius, t) * ShapeSize[si];
+
+        // Mode infinite: pulau tidak boleh menempel ke pulau tetangga
+        if (!roomMode)
+        {
+            float allowed = (S * 0.5f - jr - 1f - Roughness) / ShapeExtent[si];
+            radius = Mathf.Min(radius, allowed);
+        }
+
+        float ang = isStart ? 0f : Hash01(rx, ry, 5) * Mathf.PI * 2f;
+
+        isl.shape = shape;
+        isl.scale = radius;
         isl.cos = Mathf.Cos(ang);
         isl.sin = Mathf.Sin(ang);
-        isl.minAxis = Mathf.Min(isl.ax, isl.ay);
-        isl.reach = Mathf.Max(isl.ax, isl.ay) * (1f + edgeRoughness) + 1f;
+        isl.flip = !isStart && Hash01(rx, ry, 4) < 0.5f;
+        isl.extent = ShapeExtent[si] * radius;
+        isl.reach = isl.extent + Roughness + 1.5f;
         isl.ox = 10f + Hash01(rx, ry, 6) * 100f;
         isl.oy = 10f + Hash01(rx, ry, 7) * 100f;
 
@@ -859,30 +982,96 @@ public partial class Ground_Generator_Zone : MonoBehaviour
         return isl;
     }
 
-    /// <summary>Jarak (sel, perkiraan konservatif) dari titik ke tepi pulau. Negatif = di luar pulau.</summary>
+    /// <summary>Jarak (sel) dari titik ke tepi pulau. Positif = di dalam pulau, negatif = di luar.</summary>
     private float IslandElev(Island s, float px, float py)
     {
         float dx = px - s.cx, dy = py - s.cy;
         if (dx * dx + dy * dy > s.reach * s.reach) return float.NegativeInfinity;
 
-        float u = dx * s.cos + dy * s.sin;
-        float v = -dx * s.sin + dy * s.cos;
-        float nu = u / s.ax, nv = v / s.ay;
-        float dn = Mathf.Sqrt(nu * nu + nv * nv);
+        float u = (dx * s.cos + dy * s.sin) / s.scale;
+        float v = (-dx * s.sin + dy * s.cos) / s.scale;
+        if (s.flip) v = -v;
 
-        float ang = Mathf.Atan2(nv, nu);
-        float ca = Mathf.Cos(ang), sa = Mathf.Sin(ang);
-        float n = Mathf.PerlinNoise(s.ox + ca * 1.5f, s.oy + sa * 1.5f) * 0.65f +
-                  Mathf.PerlinNoise(s.ox * 1.7f + ca * 3.5f, s.oy * 1.7f + sa * 3.5f) * 0.35f;
-        float limit = 1f + edgeRoughness * (n - 0.5f) * 2f;
+        float d = ShapeSdf(s.shape, u, v) * s.scale; // negatif = di dalam
 
-        return (limit - dn) * s.minAxis;
+        float n = ValueNoise(s.ox + px * NoiseFreq, s.oy + py * NoiseFreq, 95) * 0.7f +
+                  ValueNoise(s.ox * 1.3f + px * NoiseFreq * 2.3f, s.oy * 1.3f + py * NoiseFreq * 2.3f, 96) * 0.3f;
+
+        return -d + Roughness * (n - 0.5f) * 2f;
     }
 
-    private static bool Mandatory(int ax, int ay, int tx, int ty)
+    /// <summary>
+    /// Signed distance tiap bentuk dalam satuan radius (negatif = di dalam). Semua bentuk didefinisikan di sini.
+    /// Lengan / sabit sengaja dibuat cukup lebar (minimal ~0.65 radius) supaya tidak habis dimakan pantai.
+    /// </summary>
+    private static float ShapeSdf(IslandShape shape, float u, float v)
     {
-        return false; // diganti oleh instance method di bawah (dipertahankan agar signature jelas)
+        switch (shape)
+        {
+            case IslandShape.Oval:
+                return SdEllipse(u, v, 1.35f, 0.8f);
+
+            case IslandShape.Peanut:
+                return SmoothUnion(SdCircle(u, v, -0.62f, 0f, 0.68f), SdCircle(u, v, 0.62f, 0.06f, 0.6f), 0.35f);
+
+            case IslandShape.LShape:
+                return SmoothUnion(SdBox(u, v, -0.45f, 0.1f, 0.45f, 1.0f, 0.3f),
+                                   SdBox(u, v, 0.25f, -0.5f, 1.0f, 0.45f, 0.3f), 0.2f);
+
+            case IslandShape.Cross:
+                return SmoothUnion(SdBox(u, v, 0f, 0f, 1.15f, 0.45f, 0.3f),
+                                   SdBox(u, v, 0f, 0f, 0.45f, 1.15f, 0.3f), 0.25f);
+
+            case IslandShape.Crescent:
+                return Mathf.Max(SdCircle(u, v, 0f, 0f, 1.1f), -SdCircle(u, v, 0.7f, 0.05f, 0.72f));
+
+            case IslandShape.Lagoon:
+                return Mathf.Max(SdCircle(u, v, 0f, 0f, 1.15f), -SdCircle(u, v, 0.12f, 0.08f, 0.34f));
+
+            case IslandShape.Clover:
+            {
+                float a = SmoothUnion(SdCircle(u, v, 0f, 0.6f, 0.58f), SdCircle(u, v, -0.52f, -0.3f, 0.58f), 0.3f);
+                a = SmoothUnion(a, SdCircle(u, v, 0.52f, -0.3f, 0.58f), 0.3f);
+                return Mathf.Min(a, SdCircle(u, v, 0f, 0f, 0.5f));
+            }
+
+            case IslandShape.Slab:
+                return SdBox(u, v, 0f, 0f, 1.05f, 0.8f, 0.45f);
+
+            default: // Round
+                return SdCircle(u, v, 0f, 0f, 1f);
+        }
     }
+
+    private static float SdCircle(float x, float y, float cx, float cy, float r)
+    {
+        float dx = x - cx, dy = y - cy;
+        return Mathf.Sqrt(dx * dx + dy * dy) - r;
+    }
+
+    /// <summary>Elips (perkiraan, konservatif).</summary>
+    private static float SdEllipse(float x, float y, float a, float b)
+    {
+        float nx = x / a, ny = y / b;
+        return (Mathf.Sqrt(nx * nx + ny * ny) - 1f) * Mathf.Min(a, b);
+    }
+
+    /// <summary>Kotak dengan sudut bulat (hx, hy = setengah ukuran, r = radius sudut).</summary>
+    private static float SdBox(float x, float y, float cx, float cy, float hx, float hy, float r)
+    {
+        float qx = Mathf.Abs(x - cx) - hx + r;
+        float qy = Mathf.Abs(y - cy) - hy + r;
+        float ox = Mathf.Max(qx, 0f), oy = Mathf.Max(qy, 0f);
+        return Mathf.Sqrt(ox * ox + oy * oy) + Mathf.Min(Mathf.Max(qx, qy), 0f) - r;
+    }
+
+    private static float SmoothUnion(float a, float b, float k)
+    {
+        float h = Mathf.Clamp01(0.5f + 0.5f * (b - a) / k);
+        return Mathf.Lerp(b, a, h) - k * h * (1f - h);
+    }
+
+    // ===================== JALAN (MODE INFINITE) =====================
 
     /// <summary>True kalau jalan wajib region A menuju region T (menuju pulau awal, jadi semua pulau terhubung).</summary>
     private bool MandatoryEdge(int ax, int ay, int tx, int ty)
@@ -962,10 +1151,26 @@ public partial class Ground_Generator_Zone : MonoBehaviour
         return best;
     }
 
+    // ===================== KLASIFIKASI SEL =====================
+
+    /// <summary>Rumput atau pasir untuk sel darat dengan jarak elev (sel) dari tepi pulau.</summary>
+    private byte LandKind(float elev, int gx, int gy)
+    {
+        float th = SandMargin + BeachVariation * ValueNoise(gx * 0.25f, gy * 0.25f, 90);
+        return elev >= th ? KGrass : KSand;
+    }
+
     /// <summary>Jenis sel di koordinat sel global (gx, gy): air, pasir, rumput, atau jalan. Murni fungsi dari seed.</summary>
     private byte Classify(int gx, int gy)
     {
+        // Mode ROOM: satu pulau + 4 jalan pendek (lihat Ground_Generator_Zone_Islands.cs)
+        if (roomMode) return ClassifyRoom(gx, gy);
+
         float px = gx + 0.5f, py = gy + 0.5f;
+
+        if (roomLimitCells > 0f && (Mathf.Abs(px) > roomLimitCells || Mathf.Abs(py) > roomLimitCells))
+            return KWater;
+
         int S = RegionSize;
         int rx = FloorDiv(gx + S / 2, S), ry = FloorDiv(gy + S / 2, S);
 
@@ -979,12 +1184,7 @@ public partial class Ground_Generator_Zone : MonoBehaviour
             }
         }
 
-        if (best >= 0f)
-        {
-            float th = sandMargin + beachVariation * ValueNoise(gx * 0.25f, gy * 0.25f, 90);
-            return best >= th ? KGrass : KSand;
-        }
-
+        if (best >= 0f) return LandKind(best, gx, gy);
         if (PathElev(px, py, rx, ry) >= 0f) return KPath;
         return KWater;
     }
@@ -1560,6 +1760,7 @@ public partial class Ground_Generator_Zone : MonoBehaviour
 
         islands.Clear();
         edges.Clear();
+        roomLayout = null;
     }
 
     private static void DestroyObj(Object o)
@@ -1573,7 +1774,6 @@ public partial class Ground_Generator_Zone : MonoBehaviour
 
     private void OnValidate()
     {
-        if (maxIslandRadius < minIslandRadius) maxIslandRadius = minIslandRadius;
         if (waterPixelsPerUnit < 1f) waterPixelsPerUnit = 1f;
 
 #if UNITY_EDITOR

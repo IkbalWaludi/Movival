@@ -1562,6 +1562,7 @@ MonoBehaviour:
   minCratesPerIsland: 0
   maxCratesPerIsland: 5
   useStageMultiplier: 1
+  roomFillOnlyFirstVisit: 0
   guaranteeGoldenOnStartIsland: 1
   goldenChance: 0.01
   islandEdgeInset: 2
@@ -2455,6 +2456,7 @@ MonoBehaviour:
   maxZombiesPerIsland: 20
   useStageMultiplier: 1
   spawnOnStartIsland: 1
+  roomFillOnlyFirstVisit: 0
   islandEdgeInset: 1.5
   minPlayerDistance: 6
   preferOutsideCamera: 1
@@ -2722,58 +2724,58 @@ MonoBehaviour:
   grass:
   - label: Grass_Variants_9_0
     sprite: {fileID: 5817419146341051964, guid: f5b42ecd968c46743b73e37f5f4a0099, type: 3}
-    percent: 40
+    percent: 100
   - label: Grass_Variants_9_1
     sprite: {fileID: 174021576, guid: f5b42ecd968c46743b73e37f5f4a0099, type: 3}
-    percent: 7.5000005
+    percent: 80
   - label: Grass_Variants_9_2
     sprite: {fileID: 6552038, guid: f5b42ecd968c46743b73e37f5f4a0099, type: 3}
-    percent: 7.5000005
+    percent: 70
   - label: Grass_Variants_9_3
     sprite: {fileID: 438046088, guid: f5b42ecd968c46743b73e37f5f4a0099, type: 3}
-    percent: 7.5000005
+    percent: 60
   - label: Grass_Variants_9_4
     sprite: {fileID: -1469637901, guid: f5b42ecd968c46743b73e37f5f4a0099, type: 3}
-    percent: 7.5000005
+    percent: 50
   - label: Grass_Variants_9_5
     sprite: {fileID: -2048202302, guid: f5b42ecd968c46743b73e37f5f4a0099, type: 3}
-    percent: 7.5000005
+    percent: 40
   - label: Grass_Variants_9_6
     sprite: {fileID: -1178162406, guid: f5b42ecd968c46743b73e37f5f4a0099, type: 3}
-    percent: 7.5000005
+    percent: 30
   - label: Grass_Variants_9_7
     sprite: {fileID: -1744187875, guid: f5b42ecd968c46743b73e37f5f4a0099, type: 3}
-    percent: 7.5000005
+    percent: 20
   - label: Grass_Variants_9_8
     sprite: {fileID: 1149311969, guid: f5b42ecd968c46743b73e37f5f4a0099, type: 3}
-    percent: 7.5000005
+    percent: 10
   - label: Grass_Dirt_Rock_9_small_rocks_0
     sprite: {fileID: 2663004138984015837, guid: 80fa9d0824c4c6945a6540c63e0a8555, type: 3}
-    percent: 20
+    percent: 1
   - label: Grass_Dirt_Rock_9_small_rocks_1
     sprite: {fileID: -2133305273, guid: 80fa9d0824c4c6945a6540c63e0a8555, type: 3}
-    percent: 3.7500002
+    percent: 1
   - label: Grass_Dirt_Rock_9_small_rocks_2
     sprite: {fileID: 242537589, guid: 80fa9d0824c4c6945a6540c63e0a8555, type: 3}
-    percent: 3.7500002
+    percent: 1
   - label: Grass_Dirt_Rock_9_small_rocks_3
     sprite: {fileID: 2083435968, guid: 80fa9d0824c4c6945a6540c63e0a8555, type: 3}
-    percent: 3.7500002
+    percent: 1
   - label: Grass_Dirt_Rock_9_small_rocks_4
     sprite: {fileID: -1979771080, guid: 80fa9d0824c4c6945a6540c63e0a8555, type: 3}
-    percent: 3.7500002
+    percent: 1
   - label: Grass_Dirt_Rock_9_small_rocks_5
     sprite: {fileID: 836750, guid: 80fa9d0824c4c6945a6540c63e0a8555, type: 3}
-    percent: 3.7500002
+    percent: 1
   - label: Grass_Dirt_Rock_9_small_rocks_6
     sprite: {fileID: -948235310, guid: 80fa9d0824c4c6945a6540c63e0a8555, type: 3}
-    percent: 3.7500002
+    percent: 1
   - label: Grass_Dirt_Rock_9_small_rocks_7
     sprite: {fileID: -1132249280, guid: 80fa9d0824c4c6945a6540c63e0a8555, type: 3}
-    percent: 3.7500002
+    percent: 1
   - label: Grass_Dirt_Rock_9_small_rocks_8
     sprite: {fileID: -1747033309, guid: 80fa9d0824c4c6945a6540c63e0a8555, type: 3}
-    percent: 3.7500002
+    percent: 1
   sand:
   - label: Seamless_Cartoon_Desert_Sand_Texture_1536x1536_0
     sprite: {fileID: 7447814733216744746, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
@@ -2813,19 +2815,11 @@ MonoBehaviour:
   - {fileID: -878589206, guid: f40ab561a14536a41989179f378fe82d, type: 3}
   - {fileID: 2016536430, guid: f40ab561a14536a41989179f378fe82d, type: 3}
   - {fileID: -349185440, guid: f40ab561a14536a41989179f378fe82d, type: 3}
-  chunkSize: 8
+  chunkSize: 32
   loadRadius: 1
   maxChunksPerFrame: 1
   followTarget: {fileID: 0}
   alignOriginToPlayer: 1
-  regionSize: 36
-  minIslandRadius: 3
-  maxIslandRadius: 20
-  edgeRoughness: 0.25
-  maxStretch: 0
-  centerJitter: 0.1
-  sandMargin: 2
-  beachVariation: 2
   pathWidth: 2
   pathWiggle: 0.15
   extraConnectionChance: 1
@@ -2884,9 +2878,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   zone: {fileID: 1651462792}
   player: {fileID: 317271925}
-  exitMargin: 1.5
-  arrivalInset: 3
-  roomMargin: 6
+  pathLength: 3
+  exitMargin: 0
+  arrivalInset: 0
+  lockCameraToRoom: 1
+  cameraMargin: 0
   slideTime: 0.4
   holdTime: 0.25
   showLabel: 1

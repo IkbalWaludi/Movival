@@ -6,21 +6,24 @@ using UnityEngine;
 public enum Room_Dir { Right = 0, Left = 1, Up = 2, Down = 3 }
 
 /// <summary>
-/// Mengubah dunia pulau infinite menjadi RUANGAN ala roguelike dungeon.
+/// Mengubah dunia pulau menjadi RUANGAN ala roguelike dungeon.
 ///
-/// - Hanya SATU pulau yang ada pada satu waktu (pulau + potongan jalan di tepinya). Tidak ada streaming chunk
-///   saat player berjalan, jadi tepi map tidak pernah di-generate realtime di depan mata player.
-/// - Tiap pulau punya jalan keluar ke 4 arah (kanan / kiri / atas / bawah). Saat player berjalan lewat tepi
-///   jalan itu: layar hitam menggeser masuk, pulau berikutnya digenerate saat layar tertutup, player dipindah ke
-///   ujung jalan di sisi seberang, lalu layar hitam menggeser keluar.
-/// - Pulau ditentukan oleh koordinat grid (x, y) dan seed run: kembali ke pulau yang sama menghasilkan pulau yang sama.
-///   Pulau awal = (0, 0).
+/// - Hanya SATU pulau pada satu waktu, dengan 4 jalan PENDEK (kanan / kiri / atas / bawah) dari tepi pulau.
+///   Panjang jalan = Path Length (sel), tidak bergantung ukuran region.
+/// - Bentuk pulau bervariasi dan hardcoded di Ground_Generator_Zone (Round, Oval, Peanut, L, Cross, Crescent,
+///   Lagoon, Clover, Slab). Ruangan awal (0,0) selalu Round.
+/// - Kamera TERKUNCI di dalam ruangan: batasnya = garis keluar keempat arah (tepi pulau + Path Length).
+///   Kalau ruangan lebih kecil dari area pandang kamera, batas diperlebar otomatis (kamera diam di tengah).
+/// - Generator hanya menggambar persegi ruangan (pulau + jalan + area kamera). Di luar itu tidak ada tile sama sekali,
+///   dan kamera tidak pernah melihat ke sana.
+/// - Player memicu transisi setelah melewati garis keluar + Exit Margin. Saat transisi: layar hitam menggeser masuk,
+///   pulau berikutnya digenerate, player dipindah ke jalan di sisi seberang, layar hitam menggeser keluar.
+/// - Pulau ditentukan oleh koordinat grid (x, y) dan seed run: kembali ke pulau yang sama = pulau yang sama.
 /// - Selama transisi: Time.timeScale = 0, gerak player dan serangan dimatikan.
 ///
+/// Batas kamera dikirim lewat Map_Bounds.SetCameraRect; pasang Map_Bounds_CameraLink di kamera.
 /// Spawner (Crate_Spawner, Zombie_Spawner) mendengarkan RoomEntered / RoomLeaving.
-/// Cara pakai: tempelkan di GameObject kosong (disarankan). Kalau tidak ada, spawner membuatnya otomatis lewat Ensure().
-/// Generator tanah (Ground_Generator_Zone) diatur otomatis: Follow Target jadi jangkar tetap, Load Radius dihitung
-/// supaya satu pulau + jalannya termuat penuh, Align Origin To Player dimatikan (origin dipasang saat Awake).
+/// Asumsi: 1 sel tanah = 1 unit dunia (tile 512 px, PPU 512).
 /// </summary>
 [DefaultExecutionOrder(-200)]
 public class Island_Room_Manager : MonoBehaviour
@@ -49,12 +52,18 @@ public class Island_Room_Manager : MonoBehaviour
     public Transform player;
 
     [Header("Jalan Keluar")]
-    [Tooltip("Player memicu transisi saat melewati tepi region sejauh ini (sel).")]
-    [Min(0f)] public float exitMargin = 1.5f;
-    [Tooltip("Player muncul sejauh ini (sel) di dalam tepi region saat tiba di pulau baru. Lebih besar dari 0 supaya tidak langsung memicu keluar lagi.")]
-    [Min(0f)] public float arrivalInset = 3f;
-    [Tooltip("Tanah tambahan di luar tepi region yang ikut dimuat (sel), supaya tepi tanah tidak pernah terlihat kamera.")]
-    [Min(2f)] public float roomMargin = 6f;
+    [Tooltip("Panjang jalan dari tepi pulau sampai garis keluar / tepi kamera (sel). Makin kecil makin cepat pindah pulau.")]
+    [Range(1f, 10f)] public float pathLength = 3f;
+    [Tooltip("Player memicu transisi setelah melewati garis keluar sejauh ini (sel). 1.5-2.5 = player sudah sebagian / seluruhnya keluar layar.")]
+    [Min(0f)] public float exitMargin = 2f;
+    [Tooltip("Player muncul sejauh ini (sel) di dalam garis keluar saat tiba di pulau baru (tidak lebih dalam dari tepi pulau).")]
+    [Min(0f)] public float arrivalInset = 2.5f;
+
+    [Header("Kamera")]
+    [Tooltip("Kamera berhenti di tepi ruangan. Player tetap bisa berjalan keluar layar lewat jalan. Butuh Map_Bounds_CameraLink di kamera.")]
+    public bool lockCameraToRoom = true;
+    [Tooltip("Tambahan (positif) atau pengurangan (negatif) batas kamera dari garis keluar (sel).")]
+    [Range(-2f, 4f)] public float cameraMargin = 0f;
 
     [Header("Transisi")]
     [Tooltip("Lama layar hitam menggeser masuk dan keluar (detik).")]
@@ -84,6 +93,7 @@ public class Island_Room_Manager : MonoBehaviour
     private bool needRegenerate;
     private int runSeed;
     private float nextResolve;
+    private Vector2 viewHalfMax;
 
     private Player_Movement playerMove;
     private Player_Combat playerCombat;
@@ -142,23 +152,30 @@ public class Island_Room_Manager : MonoBehaviour
 
         zone.alignOriginToPlayer = false; // origin tetap, semua pulau dibuat di posisi dunia yang sama
 
-        // Jangkar tetap (anak generator, ikut kalau generator pindah) menggantikan player sebagai pusat chunk
+        // Jangkar tetap menggantikan player sebagai pusat chunk (tidak ada streaming saat player berjalan)
         GameObject a = new GameObject("Room_Anchor");
         anchor = a.transform;
         anchor.SetParent(zone.transform, false);
         anchor.localPosition = new Vector3(0.1f, 0.1f, 0f);
         zone.followTarget = anchor;
 
-        // Chunk yang dimuat harus menutupi region (0,0) + margin ke segala arah
-        float need = zone.RegionHalfCells + roomMargin + 1f;
-        zone.loadRadius = Mathf.Clamp(Mathf.CeilToInt(need / Mathf.Max(1, zone.chunkSize)), 1, 8);
+        // Mode room: satu pulau + 4 jalan pendek. Tidak perlu batas dunia lama.
+        // Generator hanya menggambar persegi ruangan (pulau + jalan + area kamera); Load Radius tidak dipakai di mode room.
+        zone.SetRoomLimit(0f);
+        ConfigureZone();
+        zone.SetRoomStartIsland(true);
     }
 
     private IEnumerator Start()
     {
         if (zone == null) yield break;
 
-        if (needRegenerate) zone.Regenerate(zone.WorldSeed);
+        if (needRegenerate)
+        {
+            ConfigureZone();
+            zone.SetRoomStartIsland(true);
+            zone.Regenerate(zone.WorldSeed);
+        }
 
         float waited = 0f;
         bool warned = false;
@@ -177,6 +194,9 @@ public class Island_Room_Manager : MonoBehaviour
         ResolveRefs();
         runSeed = zone.WorldSeed;
 
+        ApplyCameraRect();
+        if (camFollow != null) camFollow.SnapToTarget();
+
         numbers[Vector2Int.zero] = 1;
         Current = BuildInfo(Vector2Int.zero, true, 1);
         HasRoom = true;
@@ -185,7 +205,11 @@ public class Island_Room_Manager : MonoBehaviour
 
     private void OnDestroy()
     {
-        if (Instance == this) Instance = null;
+        if (Instance == this)
+        {
+            Instance = null;
+            if (Map_Bounds.Instance != null) Map_Bounds.Instance.ClearCameraRect();
+        }
         RoomEntered = null;
         RoomLeaving = null;
     }
@@ -210,6 +234,63 @@ public class Island_Room_Manager : MonoBehaviour
 
         if (zone.TryGetRoomExitTriggered(player.position, exitMargin, out Room_Dir dir))
             StartCoroutine(Transition(dir));
+    }
+
+    // ===================== GENERATOR =====================
+
+    /// <summary>Kirim pengaturan jalan + ukuran layar ke generator. Dipanggil sebelum tiap generate.</summary>
+    private void ConfigureZone()
+    {
+        if (zone == null) return;
+        zone.SetRoomMode(true, pathLength, exitMargin, ViewHalfCells(), cameraMargin);
+    }
+
+    /// <summary>Setengah area pandang kamera (sel). Diingat nilai terbesarnya (zoom punch sementara diabaikan).</summary>
+    private Vector2 ViewHalfCells()
+    {
+        Camera cam = Camera.main;
+        if (cam != null && cam.orthographic)
+        {
+            float h = cam.orthographicSize;
+            viewHalfMax = Vector2.Max(viewHalfMax, new Vector2(h * cam.aspect, h));
+        }
+        return viewHalfMax;
+    }
+
+    // ===================== KAMERA =====================
+
+    /// <summary>
+    /// Kirim batas ruangan (garis keluar keempat arah + Camera Margin) ke Map_Bounds sebagai batas kamera.
+    /// Kalau ruangan lebih kecil dari area pandang, batas diperlebar di sekitar pusatnya (kamera diam di sumbu itu).
+    /// </summary>
+    private void ApplyCameraRect()
+    {
+        Map_Bounds mb = Map_Bounds.Instance;
+        if (mb == null) return;
+
+        if (!lockCameraToRoom)
+        {
+            mb.ClearCameraRect();
+            return;
+        }
+
+        if (zone == null || !zone.TryGetRoomWorldRect(cameraMargin, out Rect r)) return;
+
+        mb.SetCameraRect(FitToView(r));
+    }
+
+    private static Rect FitToView(Rect r)
+    {
+        Camera cam = Camera.main;
+        if (cam == null || !cam.orthographic) return r;
+
+        float vh = cam.orthographicSize * 2f;
+        float vw = vh * cam.aspect;
+        Vector2 c = r.center;
+
+        float w = Mathf.Max(r.width, vw + 0.02f);
+        float h = Mathf.Max(r.height, vh + 0.02f);
+        return new Rect(c.x - w * 0.5f, c.y - h * 0.5f, w, h);
     }
 
     // ===================== TRANSISI =====================
@@ -245,13 +326,18 @@ public class Island_Room_Manager : MonoBehaviour
             // 2) Buang pulau lama, buat pulau baru (semua chunk sekaligus, tertutup layar hitam)
             RoomLeaving?.Invoke(Current);
 
+            ConfigureZone();
+            zone.SetRoomStartIsland(to == Vector2Int.zero);
             zone.Regenerate(SeedFor(to));
             yield return null;
 
             if (!zone.HasGenerated)
                 Debug.LogError("[Island_Room_Manager] Generate pulau baru gagal. Cek Console untuk peringatan Ground_Generator_Zone.", this);
 
-            // 3) Pindahkan player (dan monyet) ke ujung jalan di sisi seberang
+            // Batas kamera berbeda tiap pulau (bentuk dan ukuran berbeda)
+            ApplyCameraRect();
+
+            // 3) Pindahkan player (dan monyet) ke jalan di sisi seberang
             Room_Dir arrive = Opposite(dir);
             Vector2 pos;
             Vector2 inward;

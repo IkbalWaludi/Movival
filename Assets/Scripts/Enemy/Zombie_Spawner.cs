@@ -2,14 +2,22 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Spawn zombie PER PULAU. Saat sebuah pulau pertama kali aktif (Island_Tracker), jumlah zombie diundi
-/// antara Min dan Max Zombies Per Island lalu ditaruh di dalam pulau itu.
+/// Spawn zombie PER PULAU. Mendukung dua mode (dipilih otomatis saat Start):
 ///
-/// Beda dengan versi lama: tidak ada lagi spawn berkala di sekitar player (Spawn Interval, Max Alive, dst dihapus).
-/// Zombie yang terlalu jauh dari player dihapus (Despawn Distance) supaya dunia infinite tetap ringan.
-/// Zombie yang dihapus karena jarak TIDAK dihitung sebagai kill dan tidak muncul lagi (pulaunya sudah aktif).
+/// 1) MODE ROOM (v3.5.18) - kalau ada Island_Room_Manager di scene:
+///    - Tiap Island_Room_Manager.RoomEntered, pulau yang sedang tampil diisi zombie
+///      (jumlah antara Min dan Max, diundi dari Island_Room_Manager.MakeRng(room, salt 2)).
+///    - Tiap RoomLeaving (layar sudah hitam), semua zombie pulau lama dihapus
+///      (langsung Destroy: TIDAK dihitung kill, tidak memberi EXP).
+///    - Island_Tracker TIDAK dipakai. "Pulau awal" memakai room.isStartRoom
+///      (island.isStart selalu true di mode room).
+///    - Despawn karena jarak dimatikan di mode ini (pulau selalu di posisi dunia yang sama).
 ///
-/// Cara pakai: tempelkan di GameObject kosong, isi Zombie Prefabs. Island_Tracker dibuat otomatis.
+/// 2) MODE INFINITE (v3.5.17) - kalau tidak ada Island_Room_Manager:
+///    - Saat sebuah pulau pertama kali aktif (Island_Tracker), pulau itu diisi zombie.
+///    - Zombie yang terlalu jauh dari player dihapus (Despawn Distance); tidak dihitung kill.
+///
+/// Cara pakai: tempelkan di GameObject kosong, isi Zombie Prefabs.
 /// Jumlah ikut Run_Manager.ZombieSpawnMult kalau Use Stage Multiplier aktif.
 /// </summary>
 public class Zombie_Spawner : MonoBehaviour
@@ -31,10 +39,14 @@ public class Zombie_Spawner : MonoBehaviour
     [Tooltip("Pulau awal (tempat player mulai) ikut diisi zombie.")]
     public bool spawnOnStartIsland = true;
 
+    [Header("Mode Room")]
+    [Tooltip("Mode room: isi pulau hanya saat kunjungan pertama. Mati = pulau diisi ulang penuh tiap kali dimasuki.")]
+    public bool roomFillOnlyFirstVisit = false;
+
     [Header("Penempatan")]
     [Tooltip("Jarak minimal dari tepi pulau ke dalam (sel).")]
     [Min(0.5f)] public float islandEdgeInset = 1.5f;
-    [Tooltip("Jarak minimal dari player (unit), supaya tidak muncul menempel di pulau awal.")]
+    [Tooltip("Jarak minimal dari player (unit), supaya tidak muncul menempel dengan player yang baru tiba.")]
     [Min(0f)] public float minPlayerDistance = 6f;
     [Tooltip("Utamakan titik di luar layar kamera (separuh percobaan pertama). Kalau tidak ada, titik di layar boleh dipakai.")]
     public bool preferOutsideCamera = true;
@@ -42,10 +54,13 @@ public class Zombie_Spawner : MonoBehaviour
     [Min(1)] public int maxAttempts = 40;
     public Transform container;              // induk hasil spawn (opsional)
 
-    [Header("Despawn")]
-    [Tooltip("Zombie yang lebih jauh dari player dari jarak ini dihapus (unit). 0 = tidak pernah dihapus.")]
+    [Header("Despawn (mode infinite saja)")]
+    [Tooltip("Zombie yang lebih jauh dari player dari jarak ini dihapus (unit). 0 = tidak pernah dihapus. Diabaikan di mode room.")]
     [Min(0f)] public float despawnDistance = 70f;
     [Min(0.2f)] public float despawnCheckInterval = 1f;
+
+    /// <summary>True kalau spawner berjalan dalam mode room (Island_Room_Manager).</summary>
+    public bool IsRoomMode => roomMgr != null;
 
     /// <summary>Jumlah zombie yang masih hidup.</summary>
     public int AliveCount
@@ -57,9 +72,11 @@ public class Zombie_Spawner : MonoBehaviour
 
     private readonly List<GameObject> zombies = new List<GameObject>();
     private Island_Tracker tracker;
+    private Island_Room_Manager roomMgr;
     private Camera cam;
     private float findTimer;
     private float despawnTimer;
+    private int filledRoomNumber = -1;   // nomor room yang sudah diisi (mencegah isi dobel)
 
     private void OnValidate()
     {
@@ -69,14 +86,33 @@ public class Zombie_Spawner : MonoBehaviour
     private void Start()
     {
         ResolvePlayer();
-        tracker = Island_Tracker.Ensure();
-        tracker.IslandActivated += OnIslandActivated;
+
+        roomMgr = FindRoomManager();
+        if (roomMgr != null)
+        {
+            roomMgr.RoomEntered += OnRoomEntered;
+            roomMgr.RoomLeaving += OnRoomLeaving;
+
+            // Kalau room pertama sudah aktif sebelum spawner berlangganan, isi sekarang.
+            if (roomMgr.HasRoom) OnRoomEntered(roomMgr.Current);
+        }
+        else
+        {
+            tracker = Island_Tracker.Ensure();
+            tracker.IslandActivated += OnIslandActivated;
+        }
+
         despawnTimer = despawnCheckInterval;
     }
 
     private void OnDestroy()
     {
         if (tracker != null) tracker.IslandActivated -= OnIslandActivated;
+        if (roomMgr != null)
+        {
+            roomMgr.RoomEntered -= OnRoomEntered;
+            roomMgr.RoomLeaving -= OnRoomLeaving;
+        }
     }
 
     private void Update()
@@ -88,6 +124,8 @@ public class Zombie_Spawner : MonoBehaviour
             return;
         }
 
+        // Mode room: zombie dibersihkan lewat RoomLeaving, bukan lewat jarak.
+        if (roomMgr != null) return;
         if (despawnDistance <= 0f) return;
 
         despawnTimer -= Time.deltaTime;
@@ -103,6 +141,7 @@ public class Zombie_Spawner : MonoBehaviour
             if (((Vector2)z.transform.position - (Vector2)player.position).sqrMagnitude > sqr)
             {
                 zombies.RemoveAt(i);
+                Unhook(z);
                 Destroy(z);
             }
         }
@@ -110,21 +149,68 @@ public class Zombie_Spawner : MonoBehaviour
 
     void ResolvePlayer()
     {
-        if (player != null || string.IsNullOrEmpty(playerTag)) return;
+        if (player != null) return;
+        if (roomMgr != null && roomMgr.Player != null) { player = roomMgr.Player; return; }
+        if (string.IsNullOrEmpty(playerTag)) return;
         var go = GameObject.FindGameObjectWithTag(playerTag);
         if (go != null) player = go.transform;
     }
 
-    // ===================== PER PULAU =====================
+    private static Island_Room_Manager FindRoomManager()
+    {
+        if (Island_Room_Manager.Instance != null) return Island_Room_Manager.Instance;
+#if UNITY_2022_2_OR_NEWER
+        return FindFirstObjectByType<Island_Room_Manager>();
+#else
+        return FindObjectOfType<Island_Room_Manager>();
+#endif
+    }
+
+    // ===================== MODE ROOM =====================
+
+    private void OnRoomEntered(Island_Room_Manager.RoomInfo room)
+    {
+        if (filledRoomNumber == room.number) return;   // sudah diisi
+        filledRoomNumber = room.number;
+
+        // Bersihkan sisa (jaga-jaga kalau RoomLeaving terlewat).
+        ClearAll();
+
+        if (room.isStartRoom && !spawnOnStartIsland) return;
+        if (roomFillOnlyFirstVisit && !room.isFirstVisit)
+        {
+            Debug.Log($"[Zombie_Spawner] Room {room.coord} (ISLAND {room.number}): kunjungan ulang, tidak diisi.", this);
+            return;
+        }
+
+        System.Random rng = Island_Room_Manager.MakeRng(room, SaltZombie);
+        FillIsland(room.island, rng, $"Room {room.coord} (ISLAND {room.number})");
+    }
+
+    private void OnRoomLeaving(Island_Room_Manager.RoomInfo room)
+    {
+        ClearAll();
+        filledRoomNumber = -1;
+    }
+
+    // ===================== MODE INFINITE =====================
 
     private void OnIslandActivated(Ground_Generator_Zone.IslandInfo isl)
     {
-        if (zombiePrefabs == null || zombiePrefabs.Length == 0) return;
         if (isl.isStart && !spawnOnStartIsland) return;
+
+        System.Random rng = Island_Tracker.MakeRng(isl, SaltZombie);
+        FillIsland(isl, rng, $"Pulau ({isl.regionX},{isl.regionY})");
+    }
+
+    // ===================== ISI PULAU =====================
+
+    private void FillIsland(Ground_Generator_Zone.IslandInfo isl, System.Random rng, string label)
+    {
+        if (zombiePrefabs == null || zombiePrefabs.Length == 0) return;
 
         ResolvePlayer();
 
-        System.Random rng = Island_Tracker.MakeRng(isl, SaltZombie);
         int mn = Scale(minZombiesPerIsland);
         int mx = Mathf.Max(mn, Scale(maxZombiesPerIsland));
         int target = rng.Next(mn, mx + 1);
@@ -133,7 +219,7 @@ public class Zombie_Spawner : MonoBehaviour
         for (int i = 0; i < target; i++)
             if (SpawnOnIsland(isl, rng)) made++;
 
-        Debug.Log($"[Zombie_Spawner] Pulau ({isl.regionX},{isl.regionY}): {made}/{target} zombie.", this);
+        Debug.Log($"[Zombie_Spawner] {label}: {made}/{target} zombie.", this);
     }
 
     private int Scale(int n)
@@ -165,11 +251,43 @@ public class Zombie_Spawner : MonoBehaviour
         if (z != null) zombies.Remove(z.gameObject);
     }
 
+    void Unhook(GameObject go)
+    {
+        if (go == null) return;
+        var z = go.GetComponent<Zombie_Controller>();
+        if (z != null) z.Gone -= OnZombieGone;
+    }
+
+    /// <summary>
+    /// Hapus semua zombie yang masih hidup. Langsung Destroy (bukan TakeDamage),
+    /// jadi tidak memicu Zombie_Health.AnyDied, tidak dihitung kill, dan tidak memberi EXP.
+    /// </summary>
+    [ContextMenu("Clear All")]
+    public void ClearAll()
+    {
+        for (int i = zombies.Count - 1; i >= 0; i--)
+        {
+            GameObject z = zombies[i];
+            if (z == null) continue;
+            Unhook(z);
+            Destroy(z);
+        }
+        zombies.Clear();
+    }
+
+    // ===================== PENEMPATAN =====================
+
+    private Ground_Generator_Zone GetZone()
+    {
+        if (roomMgr != null) return roomMgr.Zone;
+        return tracker != null ? tracker.Zone : null;
+    }
+
     bool TryGetSpawnPosition(Ground_Generator_Zone.IslandInfo isl, System.Random rng, out Vector2 pos)
     {
         pos = Vector2.zero;
 
-        Ground_Generator_Zone zone = tracker != null ? tracker.Zone : null;
+        Ground_Generator_Zone zone = GetZone();
         if (zone == null) return false;
 
         Map_Bounds mb = Map_Bounds.Instance;
@@ -204,17 +322,23 @@ public class Zombie_Spawner : MonoBehaviour
     void TestSpawn()
     {
         ResolvePlayer();
-        tracker = tracker != null ? tracker : Island_Tracker.Ensure();
-        if (player == null || tracker.Zone == null || !tracker.Zone.HasGenerated) return;
+        Ground_Generator_Zone zone = GetZone();
+        if (zone == null)
+        {
+            if (FindRoomManager() == null) tracker = tracker != null ? tracker : Island_Tracker.Ensure();
+            zone = roomMgr != null ? roomMgr.Zone : (tracker != null ? tracker.Zone : null);
+        }
+        if (player == null || zone == null || !zone.HasGenerated) return;
 
-        Vector2Int r = tracker.Zone.RegionAtWorld(player.position);
-        if (tracker.Zone.TryGetIslandInfo(r.x, r.y, out Ground_Generator_Zone.IslandInfo isl))
+        // Mode room: pulau yang tampil selalu region (0,0).
+        Vector2Int r = roomMgr != null ? Vector2Int.zero : zone.RegionAtWorld(player.position);
+        if (zone.TryGetIslandInfo(r.x, r.y, out Ground_Generator_Zone.IslandInfo isl))
             SpawnOnIsland(isl, new System.Random());
     }
 
     void OnDrawGizmosSelected()
     {
-        if (player == null || despawnDistance <= 0f) return;
+        if (roomMgr != null || player == null || despawnDistance <= 0f) return;
         Gizmos.color = new Color(1f, 0.3f, 0.3f, 0.5f);
         Gizmos.DrawWireSphere(player.position, despawnDistance);
     }
