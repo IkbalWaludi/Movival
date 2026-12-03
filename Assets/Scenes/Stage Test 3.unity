@@ -2423,11 +2423,15 @@ MonoBehaviour:
   quickbarNudge: {x: 0, y: 0}
   chipSize: 36
   chipGap: 6
-  iconPlayerAttack: {fileID: 0}
-  iconMonkeyAttack: {fileID: 0}
+  iconPlayerAttack: {fileID: 21300000, guid: 212b2c7862ad27c4d8d5915dea64a47f, type: 3}
+  iconMonkeyAttack: {fileID: 21300000, guid: 5a929069e6754e245971de343f4a801d, type: 3}
   readyRing: {r: 0.42352942, g: 0.80784315, b: 0.28235295, a: 1}
   busyRing: {r: 0.10980392, g: 0.05490196, b: 0.02745098, a: 1}
   flashRing: {r: 1, g: 0.83137256, b: 0.32941177, a: 1}
+  iconLeftClick: {fileID: 21300000, guid: 5cc5a62754134a7418ab9a755fd58037, type: 3}
+  iconRightClick: {fileID: 21300000, guid: d092350b70f3a4d4e8c82c99c6c43f47, type: 3}
+  clickIconSize: 18
+  clickIconGap: 3
   font: {fileID: 0}
   uiScale: 1.6
 --- !u!1 &1080058331
