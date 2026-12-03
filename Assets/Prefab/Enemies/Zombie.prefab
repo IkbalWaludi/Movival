@@ -145,6 +145,10 @@ MonoBehaviour:
   attackDamage: 1
   attackCooldown: 1.2
   attackHitPoint: 0.5
+  hitPlayerSfx:
+  - {fileID: 8300000, guid: 766242c4a73ebf44fabcd7f7e4fcf02c, type: 3}
+  hitPlayerSfxVolume: 1
+  hitPlayerSfxPitchRandom: 0.08
   idle:
     front:
       sheet: {fileID: 2800000, guid: e529eb6f2fcd301449e9eb5bfac46d98, type: 3}

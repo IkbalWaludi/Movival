@@ -15,6 +15,9 @@ using UnityEngine;
 ///           (DeathAnimDone) sebelum memudar dan dihapus.
 /// Slot yang kosong aman: hit kosong = dilewati, stun kosong = pakai idle, death kosong = langsung memudar.
 ///
+/// Pukulan yang benar-benar melukai player (HP berkurang, bukan saat kebal): SFX diputar
+/// dan player terpental (Player_Health.Knockback).
+///
 /// Pasang cepat: isi daftar "Sheets Untuk Auto Assign" dengan semua PNG
 /// (idle_*, walk_*, attack_*, hit_*, stun_*, death_*), lalu klik kanan komponen > "Auto Assign dari Daftar Sheet".
 /// </summary>
@@ -128,6 +131,17 @@ public class Zombie_Controller : MonoBehaviour
     public float attackCooldown = 1.2f;
     [Range(0f, 1f)] [Tooltip("Di bagian animasi serangan mana pukulan mengenai (0 = awal, 1 = akhir).")]
     public float attackHitPoint = 0.5f;
+    [Tooltip("Kecepatan dorong awal player saat kena pukulan (unit/detik). Jarak total kira-kira " +
+             "speed x Player_Health.Knockback Duration / 2. 0 = tanpa knockback.")]
+    public float knockbackSpeed = 6f;
+
+    [Header("SFX Serang")]
+    [Tooltip("Suara saat pukulan zombie berhasil mengenai player. Diisi beberapa klip = dipilih acak " +
+             "(tidak sama dua kali berturut-turut). Kosong = tanpa suara.")]
+    public AudioClip[] hitPlayerSfx;
+    [Range(0f, 1f)] public float hitPlayerSfxVolume = 1f;
+    [Range(0f, 0.5f)] [Tooltip("Variasi pitch acak (+/-) supaya suara tidak monoton.")]
+    public float hitPlayerSfxPitchRandom = 0.08f;
 
     [Header("Idle (8 arah)")]
     public DirectionSet idle;
@@ -204,9 +218,11 @@ public class Zombie_Controller : MonoBehaviour
     private bool hitDone;
     private bool goneRaised;
     private bool deathDone;
+    private int lastSfxIndex = -1;
 
     private Transform cachedTarget;
     private IDamageable targetDamage;
+    private Player_Health targetHealth;
 
     // animasi
     private SpriteAnim currentAnim;
@@ -320,6 +336,7 @@ public class Zombie_Controller : MonoBehaviour
         if (target == cachedTarget) return;
         cachedTarget = target;
         targetDamage = target != null ? target.GetComponentInParent<IDamageable>() : null;
+        targetHealth = target != null ? target.GetComponentInParent<Player_Health>() : null;
         if (target != null && targetDamage == null)
             Debug.LogWarning("[Zombie_Controller] Target tidak punya Player_Health (IDamageable), zombie tidak bisa melukai.", this);
     }
@@ -391,8 +408,44 @@ public class Zombie_Controller : MonoBehaviour
     {
         if (target == null || targetDamage == null || targetDamage.IsDead) return;
         float dist = Vector2.Distance(transform.position, target.position);
-        if (dist <= attackRange + hitRangeBonus)
-            targetDamage.TakeDamage(attackDamage, transform.position);
+        if (dist > attackRange + hitRangeBonus) return;
+
+        int before = targetHealth != null ? targetHealth.CurrentHealth : 0;
+        targetDamage.TakeDamage(attackDamage, transform.position);
+
+        if (targetHealth != null)
+        {
+            // HP tidak berkurang = player sedang kebal: tanpa knockback dan tanpa SFX
+            if (targetHealth.CurrentHealth >= before) return;
+            if (knockbackSpeed > 0f) targetHealth.Knockback(transform.position, knockbackSpeed);
+        }
+
+        PlayHitPlayerSfx();
+    }
+
+    /// <summary>Putar SFX pukulan zombie ke player (klip acak, tidak sama dua kali berturut-turut).</summary>
+    private void PlayHitPlayerSfx()
+    {
+        if (hitPlayerSfx == null || hitPlayerSfx.Length == 0) return;
+
+        int index = 0;
+        if (hitPlayerSfx.Length > 1)
+        {
+            // pilih acak, hindari klip yang sama dengan sebelumnya
+            do { index = Random.Range(0, hitPlayerSfx.Length); }
+            while (index == lastSfxIndex);
+        }
+        lastSfxIndex = index;
+
+        AudioClip clip = hitPlayerSfx[index];
+        if (clip == null) return;
+
+        float pitch = 1f + Random.Range(-hitPlayerSfxPitchRandom, hitPlayerSfxPitchRandom);
+
+        if (Audio_Manager.Instance != null)
+            Audio_Manager.Instance.PlaySFX(clip, hitPlayerSfxVolume, pitch);
+        else
+            AudioSource.PlayClipAtPoint(clip, transform.position, hitPlayerSfxVolume);   // cadangan
     }
 
     private void SetDir(Vector2 v)

@@ -49,6 +49,8 @@ public class Menu_UI : MonoBehaviour
     public Sprite iconBackpack;
     [UnityEngine.Serialization.FormerlySerializedAs("iconSkills")] public Sprite iconUpgrade;
     public Sprite iconMenu, iconAvatar, iconAutoOrbit;
+    [Tooltip("Ikon X (close) untuk modal / backpack. Jika kosong, fallback ke karakter '✕'.")]
+    public Sprite iconClose;
 
     [Header("Quickbar Icons")]
     public Sprite iconSlotAccessory, iconSlotWeapon, iconSlotFood, iconSlotDrink, iconSlotCombo;
@@ -567,9 +569,26 @@ public class Menu_UI : MonoBehaviour
 
         var close = Box(header, "Close", cTabInactiveFill, cOutline, 6, 2);
         Place(close.rectTransform, MR, MR, new Vector2(-BodyPad, 0f), new Vector2(30f, 30f));
-        var cx = T(close.transform, "✕", 17f, cTextDim, TextAlignmentOptions.Center, false);
         var ch = Hoverable(close, cTabHoverFill, cAccent, 0.95f);
-        ch.SetLabel(cx, cTextDim, cText);
+
+        // Ikon close: pakai sprite iconClose jika ada, fallback ke teks "✕".
+        if (iconClose != null)
+        {
+            if (iconClose.texture != null) iconClose.texture.filterMode = FilterMode.Point;
+            var crt = R("Ico", close.transform);
+            Stretch(crt, 7f, 7f, 7f, 7f);
+            var cImg = crt.gameObject.AddComponent<Image>();
+            cImg.sprite = iconClose;
+            cImg.preserveAspect = true;
+            cImg.raycastTarget = false;
+            cImg.color = cTextDim;
+        }
+        else
+        {
+            var cx = T(close.transform, "✕", 17f, cTextDim, TextAlignmentOptions.Center, false);
+            ch.SetLabel(cx, cTextDim, cText);
+        }
+
         Click(close, CloseModal);
 
         var body = R("Body", win.transform);
