@@ -48,7 +48,7 @@ TextureImporter:
   compressionQuality: 50
   spriteMode: 2
   spriteExtrude: 1
-  spriteMeshType: 0
+  spriteMeshType: 1
   alignment: 0
   spritePivot: {x: 0.5, y: 0.5}
   spritePixelsToUnits: 256
@@ -137,8 +137,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: 6ccf0b9cd42ec1a4e82654b7b6288b6d
-      internalID: -122667330
+      spriteID: 3d582c53371570647a90d112a2c0d460
+      internalID: -1934914019
       vertices: []
       indices: 
       edges: []
@@ -159,8 +159,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: 583db779bf21c5f49a0b6a95b60f169f
-      internalID: 1115742964
+      spriteID: 3d2c7d87cd00b724c8fde257653c69f2
+      internalID: -830788271
       vertices: []
       indices: 
       edges: []
@@ -181,8 +181,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: b2f6447f66464e34f832f120fb483aee
-      internalID: -484962227
+      spriteID: 3276ee22e1f533a409793033a2be8c5e
+      internalID: -191227589
       vertices: []
       indices: 
       edges: []
@@ -203,8 +203,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: e1dbcbc9954d2da47bb270f6dbdfa3a4
-      internalID: -946559063
+      spriteID: 585ab995d3e8cae43978a913cb8a567b
+      internalID: -2003823761
       vertices: []
       indices: 
       edges: []
@@ -225,8 +225,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: 5ba56e6177503394f84e4e46412758a0
-      internalID: -2078547943
+      spriteID: 531b7c4f6c2c13046b852338c22a6b00
+      internalID: -1271204043
       vertices: []
       indices: 
       edges: []
@@ -247,8 +247,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: 20540591f306d524da737ddce3c5e5a8
-      internalID: -2477470
+      spriteID: fddb51cc2d8e0c34e9293f073d04fd0d
+      internalID: -373708124
       vertices: []
       indices: 
       edges: []
@@ -269,8 +269,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: 6a9235cb85148b74bb1e25adc4b70ccb
-      internalID: 653074829
+      spriteID: f87c71342ad3b9b49887809d8815ecf1
+      internalID: 1004557596
       vertices: []
       indices: 
       edges: []
@@ -291,8 +291,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: ceee7cbcb98557b40a2f14e799eef291
-      internalID: 1395288902
+      spriteID: bef73fe1d785fca418ec868548f87b60
+      internalID: -776670613
       vertices: []
       indices: 
       edges: []
@@ -301,7 +301,7 @@ TextureImporter:
     customData: 
     physicsShape: []
     bones: []
-    spriteID: 4f9a357db32988744af8bf66c04e744a
+    spriteID: 46e0eaac7fdd1c2409ddf361c864d554
     internalID: 0
     vertices: []
     indices: 
@@ -312,14 +312,14 @@ TextureImporter:
       entries: []
     nameFileIdTable:
       Seamless_Cartoon_Desert_Sand_Texture_1536x1536_0: 7447814733216744746
-      Seamless_Cartoon_Desert_Sand_Texture_1536x1536_1: -122667330
-      Seamless_Cartoon_Desert_Sand_Texture_1536x1536_2: 1115742964
-      Seamless_Cartoon_Desert_Sand_Texture_1536x1536_3: -484962227
-      Seamless_Cartoon_Desert_Sand_Texture_1536x1536_4: -946559063
-      Seamless_Cartoon_Desert_Sand_Texture_1536x1536_5: -2078547943
-      Seamless_Cartoon_Desert_Sand_Texture_1536x1536_6: -2477470
-      Seamless_Cartoon_Desert_Sand_Texture_1536x1536_7: 653074829
-      Seamless_Cartoon_Desert_Sand_Texture_1536x1536_8: 1395288902
+      Seamless_Cartoon_Desert_Sand_Texture_1536x1536_1: -1934914019
+      Seamless_Cartoon_Desert_Sand_Texture_1536x1536_2: -830788271
+      Seamless_Cartoon_Desert_Sand_Texture_1536x1536_3: -191227589
+      Seamless_Cartoon_Desert_Sand_Texture_1536x1536_4: -2003823761
+      Seamless_Cartoon_Desert_Sand_Texture_1536x1536_5: -1271204043
+      Seamless_Cartoon_Desert_Sand_Texture_1536x1536_6: -373708124
+      Seamless_Cartoon_Desert_Sand_Texture_1536x1536_7: 1004557596
+      Seamless_Cartoon_Desert_Sand_Texture_1536x1536_8: -776670613
   mipmapLimitGroupName: 
   pSDRemoveMatte: 0
   userData: 

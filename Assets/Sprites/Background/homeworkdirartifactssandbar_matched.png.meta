@@ -1,10 +1,10 @@
 fileFormatVersion: 2
-guid: 0d40ff42d8b36e843ba4a2bf679033a1
+guid: c1389b5b38a3f594d8740072e676f1ab
 TextureImporter:
   internalIDToNameTable:
   - first:
-      213: 1983738291459114103
-    second: Painterly_Grassy_Sand_Clearing_Tile_1536x1536_0
+      213: 6454063132377456190
+    second: homeworkdirartifactssandbar_matched_0
   externalObjects: {}
   serializedVersion: 13
   mipmaps:
@@ -100,7 +100,7 @@ TextureImporter:
     serializedVersion: 2
     sprites:
     - serializedVersion: 2
-      name: Painterly_Grassy_Sand_Clearing_Tile_1536x1536_0
+      name: homeworkdirartifactssandbar_matched_0
       rect:
         serializedVersion: 2
         x: 0
@@ -115,14 +115,14 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: -1
       bones: []
-      spriteID: 774c2cd3777a78b10800000000000000
-      internalID: 1983738291459114103
+      spriteID: e3e9d4b4930719950800000000000000
+      internalID: 6454063132377456190
       vertices: []
       indices: 
       edges: []
       weights: []
     - serializedVersion: 2
-      name: Painterly_Grassy_Sand_Clearing_Tile_1536x1536_1
+      name: homeworkdirartifactssandbar_matched_1
       rect:
         serializedVersion: 2
         x: 512
@@ -137,14 +137,14 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: 5355eac3e14759749b7fa7e71294e92e
-      internalID: 1274951347
+      spriteID: 54ac4228c9d41364992f13181af54ff4
+      internalID: -285976639
       vertices: []
       indices: 
       edges: []
       weights: []
     - serializedVersion: 2
-      name: Painterly_Grassy_Sand_Clearing_Tile_1536x1536_2
+      name: homeworkdirartifactssandbar_matched_2
       rect:
         serializedVersion: 2
         x: 1024
@@ -159,14 +159,14 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: 5d61989955daa2944af2eb44ccf2484e
-      internalID: -658356068
+      spriteID: 9fb1bfa6bc3c62a4182e964063dad5ac
+      internalID: -609045987
       vertices: []
       indices: 
       edges: []
       weights: []
     - serializedVersion: 2
-      name: Painterly_Grassy_Sand_Clearing_Tile_1536x1536_3
+      name: homeworkdirartifactssandbar_matched_3
       rect:
         serializedVersion: 2
         x: 0
@@ -181,14 +181,14 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: 5ff58c726a694554688e687d40afc980
-      internalID: 597441805
+      spriteID: 166e9b8802909824f9b35ac80afd6bf2
+      internalID: 597869534
       vertices: []
       indices: 
       edges: []
       weights: []
     - serializedVersion: 2
-      name: Painterly_Grassy_Sand_Clearing_Tile_1536x1536_4
+      name: homeworkdirartifactssandbar_matched_4
       rect:
         serializedVersion: 2
         x: 512
@@ -203,14 +203,14 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: 31fe24d7c5cb59f4588762ed0aae71cb
-      internalID: 1687377282
+      spriteID: 532477ee5fbd2224eaeb0268111ad534
+      internalID: 550182531
       vertices: []
       indices: 
       edges: []
       weights: []
     - serializedVersion: 2
-      name: Painterly_Grassy_Sand_Clearing_Tile_1536x1536_5
+      name: homeworkdirartifactssandbar_matched_5
       rect:
         serializedVersion: 2
         x: 1024
@@ -225,14 +225,14 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: 33435b49f48b9a245a3f672e988c8988
-      internalID: -1885085136
+      spriteID: cc6715f7300f1534fa9501de5cadb715
+      internalID: 1606973449
       vertices: []
       indices: 
       edges: []
       weights: []
     - serializedVersion: 2
-      name: Painterly_Grassy_Sand_Clearing_Tile_1536x1536_6
+      name: homeworkdirartifactssandbar_matched_6
       rect:
         serializedVersion: 2
         x: 0
@@ -247,14 +247,14 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: 3c53ded46407f4b4eb0b12f6acdd37d5
-      internalID: -434336707
+      spriteID: b1be2a4c0e005aa44b5c80c7934e688a
+      internalID: -1473064222
       vertices: []
       indices: 
       edges: []
       weights: []
     - serializedVersion: 2
-      name: Painterly_Grassy_Sand_Clearing_Tile_1536x1536_7
+      name: homeworkdirartifactssandbar_matched_7
       rect:
         serializedVersion: 2
         x: 512
@@ -269,14 +269,14 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: e097df7d4007c3746a43a4745db9ab6b
-      internalID: 1555799913
+      spriteID: 769e74a1784ae194d87d7dad9ca68363
+      internalID: 559829188
       vertices: []
       indices: 
       edges: []
       weights: []
     - serializedVersion: 2
-      name: Painterly_Grassy_Sand_Clearing_Tile_1536x1536_8
+      name: homeworkdirartifactssandbar_matched_8
       rect:
         serializedVersion: 2
         x: 1024
@@ -291,8 +291,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: a7fa94114e213ad4681b4dc23faebf56
-      internalID: -1923582325
+      spriteID: 472265a5dec9cf8419716139c8097ab7
+      internalID: -1356151656
       vertices: []
       indices: 
       edges: []
@@ -301,7 +301,7 @@ TextureImporter:
     customData: 
     physicsShape: []
     bones: []
-    spriteID: 0f469110e4d874543bdce2f238b3ee3a
+    spriteID: f4315837c539af64cbeab18fade6544e
     internalID: 0
     vertices: []
     indices: 
@@ -311,15 +311,15 @@ TextureImporter:
     spriteCustomMetadata:
       entries: []
     nameFileIdTable:
-      Painterly_Grassy_Sand_Clearing_Tile_1536x1536_0: 1983738291459114103
-      Painterly_Grassy_Sand_Clearing_Tile_1536x1536_1: 1274951347
-      Painterly_Grassy_Sand_Clearing_Tile_1536x1536_2: -658356068
-      Painterly_Grassy_Sand_Clearing_Tile_1536x1536_3: 597441805
-      Painterly_Grassy_Sand_Clearing_Tile_1536x1536_4: 1687377282
-      Painterly_Grassy_Sand_Clearing_Tile_1536x1536_5: -1885085136
-      Painterly_Grassy_Sand_Clearing_Tile_1536x1536_6: -434336707
-      Painterly_Grassy_Sand_Clearing_Tile_1536x1536_7: 1555799913
-      Painterly_Grassy_Sand_Clearing_Tile_1536x1536_8: -1923582325
+      homeworkdirartifactssandbar_matched_0: 6454063132377456190
+      homeworkdirartifactssandbar_matched_1: -285976639
+      homeworkdirartifactssandbar_matched_2: -609045987
+      homeworkdirartifactssandbar_matched_3: 597869534
+      homeworkdirartifactssandbar_matched_4: 550182531
+      homeworkdirartifactssandbar_matched_5: 1606973449
+      homeworkdirartifactssandbar_matched_6: -1473064222
+      homeworkdirartifactssandbar_matched_7: 559829188
+      homeworkdirartifactssandbar_matched_8: -1356151656
   mipmapLimitGroupName: 
   pSDRemoveMatte: 0
   userData: 

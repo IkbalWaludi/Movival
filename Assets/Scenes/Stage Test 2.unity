@@ -1559,8 +1559,8 @@ MonoBehaviour:
   goldenCratePrefab: {fileID: 5976416963998909186, guid: e47a3b6eb97f29b4794320e5c6e2b362, type: 3}
   guaranteeOneGolden: 1
   goldenChance: 0.05
-  initialCount: 25
-  maxAlive: 25
+  initialCount: 12
+  maxAlive: 15
   spawnOnStart: 1
   respawn: 1
   respawnInterval: 10
@@ -2710,7 +2710,7 @@ MonoBehaviour:
   sheetGrass: {fileID: 2800000, guid: f5b42ecd968c46743b73e37f5f4a0099, type: 3}
   sheetGrass2: {fileID: 2800000, guid: 80fa9d0824c4c6945a6540c63e0a8555, type: 3}
   sheetSand: {fileID: 2800000, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
-  sheetTransition: {fileID: 2800000, guid: 0d40ff42d8b36e843ba4a2bf679033a1, type: 3}
+  sheetTransition: {fileID: 2800000, guid: f40ab561a14536a41989179f378fe82d, type: 3}
   grass:
   - label: Grass_Variants_9_0
     sprite: {fileID: 5817419146341051964, guid: f5b42ecd968c46743b73e37f5f4a0099, type: 3}
@@ -2771,41 +2771,41 @@ MonoBehaviour:
     sprite: {fileID: 7447814733216744746, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
     percent: 40
   - label: Seamless_Cartoon_Desert_Sand_Texture_1536x1536_1
-    sprite: {fileID: -122667330, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
+    sprite: {fileID: -1934914019, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
     percent: 7.5000005
   - label: Seamless_Cartoon_Desert_Sand_Texture_1536x1536_2
-    sprite: {fileID: 1115742964, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
+    sprite: {fileID: -830788271, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
     percent: 7.5000005
   - label: Seamless_Cartoon_Desert_Sand_Texture_1536x1536_3
-    sprite: {fileID: -484962227, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
+    sprite: {fileID: -191227589, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
     percent: 7.5000005
   - label: Seamless_Cartoon_Desert_Sand_Texture_1536x1536_4
-    sprite: {fileID: -946559063, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
+    sprite: {fileID: -2003823761, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
     percent: 7.5000005
   - label: Seamless_Cartoon_Desert_Sand_Texture_1536x1536_5
-    sprite: {fileID: -2078547943, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
+    sprite: {fileID: -1271204043, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
     percent: 7.5000005
   - label: Seamless_Cartoon_Desert_Sand_Texture_1536x1536_6
-    sprite: {fileID: -2477470, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
+    sprite: {fileID: -373708124, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
     percent: 7.5000005
   - label: Seamless_Cartoon_Desert_Sand_Texture_1536x1536_7
-    sprite: {fileID: 653074829, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
+    sprite: {fileID: 1004557596, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
     percent: 7.5000005
   - label: Seamless_Cartoon_Desert_Sand_Texture_1536x1536_8
-    sprite: {fileID: 1395288902, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
+    sprite: {fileID: -776670613, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
     percent: 7.5000005
   transition:
-  - {fileID: 1983738291459114103, guid: 0d40ff42d8b36e843ba4a2bf679033a1, type: 3}
-  - {fileID: 1274951347, guid: 0d40ff42d8b36e843ba4a2bf679033a1, type: 3}
-  - {fileID: -658356068, guid: 0d40ff42d8b36e843ba4a2bf679033a1, type: 3}
-  - {fileID: 597441805, guid: 0d40ff42d8b36e843ba4a2bf679033a1, type: 3}
-  - {fileID: 1687377282, guid: 0d40ff42d8b36e843ba4a2bf679033a1, type: 3}
-  - {fileID: -1885085136, guid: 0d40ff42d8b36e843ba4a2bf679033a1, type: 3}
-  - {fileID: -434336707, guid: 0d40ff42d8b36e843ba4a2bf679033a1, type: 3}
-  - {fileID: 1555799913, guid: 0d40ff42d8b36e843ba4a2bf679033a1, type: 3}
-  - {fileID: -1923582325, guid: 0d40ff42d8b36e843ba4a2bf679033a1, type: 3}
-  gridWidth: 30
-  gridHeight: 20
+  - {fileID: 5747591819391045365, guid: f40ab561a14536a41989179f378fe82d, type: 3}
+  - {fileID: 689436263, guid: f40ab561a14536a41989179f378fe82d, type: 3}
+  - {fileID: 1734086298, guid: f40ab561a14536a41989179f378fe82d, type: 3}
+  - {fileID: 312627360, guid: f40ab561a14536a41989179f378fe82d, type: 3}
+  - {fileID: -2049420164, guid: f40ab561a14536a41989179f378fe82d, type: 3}
+  - {fileID: -949391663, guid: f40ab561a14536a41989179f378fe82d, type: 3}
+  - {fileID: -878589206, guid: f40ab561a14536a41989179f378fe82d, type: 3}
+  - {fileID: 2016536430, guid: f40ab561a14536a41989179f378fe82d, type: 3}
+  - {fileID: -349185440, guid: f40ab561a14536a41989179f378fe82d, type: 3}
+  gridWidth: 15
+  gridHeight: 10
   centerOnThis: 1
   placement: 0
   minSizeFraction: 0.3

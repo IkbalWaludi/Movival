@@ -20,6 +20,8 @@ using UnityEngine;
 ///
 /// Titik spawn selalu lolos Map_Bounds.Instance.Contains(p), jauh dari tepi (Edge Margin),
 /// dari player, dan dari crate lain. Respawn secara default hanya di luar layar supaya tidak muncul tiba-tiba.
+///
+/// Kesiapan map dibaca dari Map_Bounds.IsReady, jadi berlaku untuk Ground_Generator maupun Ground_Generator_Zone.
 /// </summary>
 public class Crate_Spawner : MonoBehaviour
 {
@@ -102,8 +104,20 @@ public class Crate_Spawner : MonoBehaviour
             yield break;
         }
 
-        // Tunggu tanah dan batas map selesai dibuat (Ground_Generator -> Map_Bounds)
-        while (!MapReady()) yield return null;
+        // Tunggu tanah dan batas map selesai dibuat (generator tanah -> Map_Bounds)
+        float waited = 0f;
+        bool warned = false;
+        while (!MapReady())
+        {
+            waited += Time.unscaledDeltaTime;
+            if (!warned && waited > 5f)
+            {
+                warned = true;
+                Debug.LogWarning("[Crate_Spawner] Menunggu Map_Bounds siap lebih dari 5 detik. Pastikan ada Map_Bounds di scene " +
+                                 "dan generator tanahnya (Ground_Generator_Zone / Ground_Generator) aktif dan sudah generate.", this);
+            }
+            yield return null;
+        }
         yield return null; // satu frame ekstra supaya script lain sempat memproses event Generated
 
         if (spawnOnStart) SpawnInitial();
@@ -220,23 +234,16 @@ public class Crate_Spawner : MonoBehaviour
         return MapReady();
     }
 
+    /// <summary>
+    /// Map siap kalau Map_Bounds sudah menghitung batas (IsReady), yaitu setelah generator tanah yang
+    /// dipakai Map_Bounds (Ground_Generator_Zone atau Ground_Generator) selesai generate.
+    /// Tidak lagi mencari Ground_Generator sendiri, jadi tidak tersangkut kalau ada generator lama yang tidak aktif di scene.
+    /// </summary>
     private static bool MapReady()
     {
         Map_Bounds mb = Map_Bounds.Instance;
-        if (mb == null) return false;
-        if (mb.WalkRect.width <= 0f || mb.WalkRect.height <= 0f) return false;
-
-        Ground_Generator gen = FindGenerator();
-        return gen == null || gen.HasGenerated;
-    }
-
-    private static Ground_Generator FindGenerator()
-    {
-#if UNITY_2022_2_OR_NEWER
-        return FindFirstObjectByType<Ground_Generator>();
-#else
-        return FindObjectOfType<Ground_Generator>();
-#endif
+        if (mb == null || !mb.IsReady) return false;
+        return mb.WalkRect.width > 0f && mb.WalkRect.height > 0f;
     }
 
     private bool TryFindPoint(bool offscreenOnly, out Vector2 point)
