@@ -12,8 +12,12 @@ using UnityEngine.InputSystem;
 /// - FeedMonkeyAt(index): beri item di slot itu ke Monkey (tombol "Feed Monkey" di Menu_UI).
 ///   Item langsung berkurang, ikon melayang dari Player ke Monkey (Monkey_Feed_Fx), dan efeknya
 ///   (hunger/thirst/HP monyet) diterapkan saat ikon tiba.
-/// - Hotkey: X = makan Food pertama yang berguna, V = minum Drink pertama yang berguna.
-///   Tidak aktif saat player mati atau Menu_UI terbuka.
+/// - Quickbar (v3.5.26): 4 slot cepat yang terisi OTOMATIS berurutan (1 -> 2 -> 3 -> 4) saat pickup.
+///   Satu jenis item = satu slot (pickup item yang sama menambah jumlah di slot yang sudah ada).
+///   Item ke-5 dst. menunggu, lalu masuk ke slot yang itemnya habis (urut waktu pickup).
+///   Tombol 1-4 = pakai slot itu; Q = ganti target quickbar (Player <-> Monkey).
+/// - Hotkey: X = makan Food pertama yang berguna, V = minum Drink pertama yang berguna (selalu untuk player).
+///   Semua hotkey tidak aktif saat player mati, Menu_UI terbuka, atau game di-pause (mis. pilih kartu upgrade).
 /// - SFX makan / minum: 4 klip global di komponen ini (player eat/drink, monkey eat/drink),
 ///   dipilih berdasarkan Item_Type (Food = eat, Drink = drink). Tidak perlu diisi per item.
 /// </summary>
@@ -28,13 +32,27 @@ public class Player_Inventory : MonoBehaviour
         public bool IsEmpty { get { return item == null || count <= 0; } }
     }
 
+    /// <summary>Siapa yang memakai item saat slot quickbar dipakai.</summary>
+    public enum QuickTarget { Player, Monkey }
+
+    public const int QuickSlotCount = 4;
+
     [Header("Inventory")]
     [Min(1)] public int slotCount = 8;
     public List<Slot> slots = new List<Slot>();
 
     [Header("Quick use")]
-    [Tooltip("Hotkey X (Food) dan V (Drink).")]
+    [Tooltip("Hotkey X (Food) dan V (Drink), selalu untuk player.")]
     public bool enableQuickEat = true;
+
+    [Header("Quickbar (slot 1-4)")]
+    [Tooltip("Tombol 1-4 memakai item di slot quickbar, Q mengganti target (Player / Monkey).")]
+    public bool enableQuickbarHotkeys = true;
+    [Tooltip("Target awal quickbar. Diganti saat main lewat tombol Q.")]
+    public QuickTarget quickTarget = QuickTarget.Player;
+    [Tooltip("Suara saat target quickbar diganti (Q). Kosong = tanpa suara.")]
+    public AudioClip switchTargetSfx;
+    [Range(0f, 1f)] public float switchTargetSfxVolume = 0.8f;
 
     [Header("Feed Monkey")]
     [Tooltip("Kosong = dicari otomatis di scene (Monkey_Health). Hunger dan Thirst diambil dari GameObject yang sama.")]
@@ -57,7 +75,7 @@ public class Player_Inventory : MonoBehaviour
     [Tooltip("Variasi pitch acak (0 = tanpa variasi).")]
     [Range(0f, 0.3f)] public float eatDrinkPitchRandom = 0.05f;
 
-    /// <summary>Isi inventory berubah (tambah / pakai).</summary>
+    /// <summary>Isi inventory berubah (tambah / pakai). Quickbar sudah tersinkron saat event ini dipanggil.</summary>
     public event Action Changed;
     /// <summary>Item berhasil ditambah (item, jumlah). Bisa dipakai untuk toast "+1 Apple".</summary>
     public event Action<Item_Data, int> ItemAdded;
@@ -65,6 +83,8 @@ public class Player_Inventory : MonoBehaviour
     public event Action<Item_Data> ItemConsumed;
     /// <summary>Item diberikan ke Monkey (dipicu saat tombol ditekan, sebelum ikon tiba).</summary>
     public event Action<Item_Data> ItemFedToMonkey;
+    /// <summary>Target quickbar diganti (tombol Q atau SetQuickTarget).</summary>
+    public event Action<QuickTarget> QuickTargetChanged;
 
     Player_Hunger hunger;
     Player_Thirst thirst;
@@ -73,24 +93,54 @@ public class Player_Inventory : MonoBehaviour
     float nextMonkeySearch;
     float feedBusyUntil;
 
+    // quickbar
+    readonly Item_Data[] quick = new Item_Data[QuickSlotCount];
+    readonly List<Item_Data> pickupOrder = new List<Item_Data>();   // urutan pickup, untuk antrean slot
+    int pausedFrame = -10;
+
     void Awake()
     {
         hunger = GetComponent<Player_Hunger>();
         thirst = GetComponent<Player_Thirst>();
         health = GetComponent<Player_Health>();
         while (slots.Count < slotCount) slots.Add(new Slot());
+
+        // Item yang sudah ada di Inspector ikut masuk quickbar (urut slot inventory)
+        foreach (var s in slots)
+            if (!s.IsEmpty) RegisterPickup(s.item);
+        SyncQuickSlots();
     }
 
     void Update()
     {
-        if (!enableQuickEat) return;
+        // Saat pause (timeScale 0, mis. pilih kartu upgrade dengan 1/2/3) hotkey diabaikan,
+        // termasuk 1 frame setelahnya supaya tombol pemilih kartu tidak ikut memakai slot.
+        if (Time.timeScale <= 0f) { pausedFrame = Time.frameCount; return; }
+        if (Time.frameCount - pausedFrame <= 1) return;
         if (Menu_UI.IsOpen) return;
         if (health != null && health.IsDead) return;
 
-        if (FoodKeyPressed()) QuickUse(Item_Type.Food);
-        else if (DrinkKeyPressed()) QuickUse(Item_Type.Drink);
+        if (enableQuickbarHotkeys)
+        {
+            if (TargetKeyPressed()) ToggleQuickTarget();
+            for (int i = 0; i < QuickSlotCount; i++)
+            {
+                if (!NumberKeyPressed(i)) continue;
+                UseQuickSlot(i);
+                break;
+            }
+        }
+
+        if (enableQuickEat)
+        {
+            if (FoodKeyPressed()) QuickUse(Item_Type.Food);
+            else if (DrinkKeyPressed()) QuickUse(Item_Type.Drink);
+        }
     }
 
+    // =====================================================
+    // INPUT
+    // =====================================================
     static bool FoodKeyPressed()
     {
 #if ENABLE_LEGACY_INPUT_MANAGER
@@ -111,6 +161,40 @@ public class Player_Inventory : MonoBehaviour
 #if ENABLE_INPUT_SYSTEM
         var k = Keyboard.current;
         if (k != null && k.vKey.wasPressedThisFrame) return true;
+#endif
+        return false;
+    }
+
+    static bool TargetKeyPressed()
+    {
+#if ENABLE_LEGACY_INPUT_MANAGER
+        if (Input.GetKeyDown(KeyCode.Q)) return true;
+#endif
+#if ENABLE_INPUT_SYSTEM
+        var k = Keyboard.current;
+        if (k != null && k.qKey.wasPressedThisFrame) return true;
+#endif
+        return false;
+    }
+
+    /// <summary>Tombol angka 1-4 (baris angka atau numpad). i = 0..3.</summary>
+    static bool NumberKeyPressed(int i)
+    {
+#if ENABLE_LEGACY_INPUT_MANAGER
+        if (Input.GetKeyDown(KeyCode.Alpha1 + i) || Input.GetKeyDown(KeyCode.Keypad1 + i)) return true;
+#endif
+#if ENABLE_INPUT_SYSTEM
+        var k = Keyboard.current;
+        if (k != null)
+        {
+            switch (i)
+            {
+                case 0: if (k.digit1Key.wasPressedThisFrame || k.numpad1Key.wasPressedThisFrame) return true; break;
+                case 1: if (k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame) return true; break;
+                case 2: if (k.digit3Key.wasPressedThisFrame || k.numpad3Key.wasPressedThisFrame) return true; break;
+                case 3: if (k.digit4Key.wasPressedThisFrame || k.numpad4Key.wasPressedThisFrame) return true; break;
+            }
+        }
 #endif
         return false;
     }
@@ -148,8 +232,9 @@ public class Player_Inventory : MonoBehaviour
         int added = amount - remaining;
         if (added > 0)
         {
+            RegisterPickup(item);
             if (ItemAdded != null) ItemAdded(item, added);
-            if (Changed != null) Changed();
+            NotifyChanged();
         }
         return remaining;
     }
@@ -159,6 +244,104 @@ public class Player_Inventory : MonoBehaviour
         int n = 0;
         foreach (var s in slots) if (!s.IsEmpty && s.item == item) n += s.count;
         return n;
+    }
+
+    /// <summary>Index slot inventory pertama yang berisi item ini (-1 = tidak ada).</summary>
+    public int IndexOf(Item_Data item)
+    {
+        if (item == null) return -1;
+        for (int i = 0; i < slots.Count; i++)
+            if (!slots[i].IsEmpty && slots[i].item == item) return i;
+        return -1;
+    }
+
+    // Sinkronkan quickbar lalu kabari UI
+    void NotifyChanged()
+    {
+        SyncQuickSlots();
+        if (Changed != null) Changed();
+    }
+
+    // =====================================================
+    // QUICKBAR (slot 1-4)
+    // =====================================================
+    /// <summary>Item di slot quickbar i (0..3), null = kosong.</summary>
+    public Item_Data GetQuickItem(int i)
+    {
+        return (i >= 0 && i < QuickSlotCount) ? quick[i] : null;
+    }
+
+    /// <summary>Slot quickbar (0..3) yang memegang item ini, -1 = tidak ada.</summary>
+    public int QuickIndexOf(Item_Data item)
+    {
+        if (item == null) return -1;
+        for (int i = 0; i < QuickSlotCount; i++) if (quick[i] == item) return i;
+        return -1;
+    }
+
+    /// <summary>Apakah slot quickbar i akan berguna untuk target sekarang?</summary>
+    public bool CanUseQuickSlot(int i)
+    {
+        Item_Data item = GetQuickItem(i);
+        if (item == null) return false;
+        return quickTarget == QuickTarget.Player ? CanUse(item) : CanFeedMonkey(item);
+    }
+
+    /// <summary>Pakai item di slot quickbar i untuk target sekarang (Player = makan, Monkey = feed).</summary>
+    public bool UseQuickSlot(int i)
+    {
+        Item_Data item = GetQuickItem(i);
+        int index = IndexOf(item);
+        if (index < 0) return false;
+        return quickTarget == QuickTarget.Player ? ConsumeAt(index) : FeedMonkeyAt(index);
+    }
+
+    public void ToggleQuickTarget()
+    {
+        SetQuickTarget(quickTarget == QuickTarget.Player ? QuickTarget.Monkey : QuickTarget.Player);
+    }
+
+    public void SetQuickTarget(QuickTarget t)
+    {
+        if (quickTarget == t) return;
+        quickTarget = t;
+        PlaySwitchSfx();
+        if (QuickTargetChanged != null) QuickTargetChanged(t);
+    }
+
+    void RegisterPickup(Item_Data item)
+    {
+        if (item != null && !pickupOrder.Contains(item)) pickupOrder.Add(item);
+    }
+
+    // Slot yang itemnya habis dikosongkan, lalu slot kosong diisi berurutan (1 -> 4)
+    // dengan item yang belum punya slot, urut waktu pickup.
+    void SyncQuickSlots()
+    {
+        pickupOrder.RemoveAll(it => it == null || CountOf(it) <= 0);
+
+        for (int i = 0; i < QuickSlotCount; i++)
+            if (quick[i] != null && CountOf(quick[i]) <= 0) quick[i] = null;
+
+        for (int i = 0; i < QuickSlotCount; i++)
+        {
+            if (quick[i] != null) continue;
+            foreach (var it in pickupOrder)
+            {
+                if (QuickIndexOf(it) >= 0) continue;
+                quick[i] = it;
+                break;
+            }
+        }
+    }
+
+    void PlaySwitchSfx()
+    {
+        if (switchTargetSfx == null) return;
+        if (Audio_Manager.Instance != null)
+            Audio_Manager.Instance.PlaySFX(switchTargetSfx, switchTargetSfxVolume, 1f);
+        else
+            AudioSource.PlayClipAtPoint(switchTargetSfx, transform.position, switchTargetSfxVolume);
     }
 
     // =====================================================
@@ -209,7 +392,7 @@ public class Player_Inventory : MonoBehaviour
 
         PlayUseSfx(item, false);
         if (ItemConsumed != null) ItemConsumed(item);
-        if (Changed != null) Changed();
+        NotifyChanged();
         return true;
     }
 
@@ -274,7 +457,7 @@ public class Player_Inventory : MonoBehaviour
                              () => ApplyFeedToMonkey(item, mh, mhu, mt));
 
         if (ItemFedToMonkey != null) ItemFedToMonkey(item);
-        if (Changed != null) Changed();
+        NotifyChanged();
         return true;
     }
 

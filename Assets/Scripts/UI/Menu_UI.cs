@@ -24,6 +24,10 @@ public class ItemEntry
 /// All three modal tabs share the same fixed window size (UI_Style.MainModalSize).
 /// v3.5.24: tab Menu now has only two pages: Options (audio sliders via Audio_Manager) and
 /// Log (finished runs from Run_Log, deletable; see Log_Page.cs).
+/// v3.5.26: Quickbar = 4 dynamic slots from Player_Inventory (auto-assigned on pickup).
+/// Keys 1-4 / click = use slot, Q = switch target (Player / Monkey); hotkeys live in Player_Inventory.
+/// Target switch widget sits on top of the Quickbar (right-aligned): pixel keycap [Q] (same style as Interact_Prompt_UI, smaller)
+/// + Player / Monkey icons (active = bright with colored border, inactive = dimmed). All clickable.
 /// </summary>
 public class Menu_UI : MonoBehaviour
 {
@@ -42,9 +46,6 @@ public class Menu_UI : MonoBehaviour
     [Header("Upgrade")]
     public Upgrade_Manager upgradeManager;
 
-    [Header("Consume Hotkeys")]
-    public bool handleConsumeHotkeys = true;
-
     [Header("HUD Icons")]
     public Sprite iconBackpack;
     [UnityEngine.Serialization.FormerlySerializedAs("iconSkills")] public Sprite iconUpgrade;
@@ -53,7 +54,22 @@ public class Menu_UI : MonoBehaviour
     public Sprite iconClose;
 
     [Header("Quickbar Icons")]
-    public Sprite iconSlotAccessory, iconSlotWeapon, iconSlotFood, iconSlotDrink, iconSlotCombo;
+    [Tooltip("Base icon for an empty quickbar slot (optional).")]
+    public Sprite iconSlotEmpty;
+
+    [Header("Quickbar Target Switch (Q)")]
+    [Tooltip("Player / Monkey icons in the target switch. Empty = letter P / M.")]
+    public Sprite iconTargetPlayer, iconTargetMonkey;
+    [Tooltip("Font for the Q keycap. Empty = Interact_Prompt_UI.pixelFont, then the general font.")]
+    public TMP_FontAsset keycapFont;
+    [Range(0.2f, 1.5f)] [Tooltip("Size of the target switch (1 = keycap 26 px, icons 30 px).")]
+    public float targetSwitchScale = 0.4f;
+    [Tooltip("Extra offset of the target switch (+x = right, +y = up). Default spot: on top of the Quickbar, right-aligned.")]
+    public Vector2 targetSwitchOffset = Vector2.zero;
+    [Tooltip("Gap between the Quickbar top and the target switch.")]
+    public float targetSwitchGap = 3f;
+    [Range(0f, 1f)] [Tooltip("Brightness of the inactive icon (lower = darker).")]
+    public float inactiveIconBrightness = 0.35f;
 
     [Header("Stat Bar Icons (optional — colored fallback if empty)")]
     public Sprite iconHealth;
@@ -71,6 +87,9 @@ public class Menu_UI : MonoBehaviour
     public float statIconOffsetThirst = 0f;
 
     [Header("Stat Bar Layout")]
+    [Tooltip("Height of the lowest stat bar (Thirst) from the bottom of the screen. Raised so the Q target switch fits " +
+             "on top of the Quickbar. Exp_UI follows automatically via StatusStackTop.")]
+    public float statBarBaseY = 128f;
     [Tooltip("Jarak vertikal antar stat bar. Perkecil untuk mendekatkan bar, perbesar jika ikon bertumpuk.")]
     public float statBarSpacing = 6f;
 
@@ -104,7 +123,7 @@ public class Menu_UI : MonoBehaviour
     public int coins = 1250;
 
     // ---------- sizes (from CSS) ----------
-    const float StatBarW = 182f, StatBarH = 14.4f, StatBase = 96f;
+    const float StatBarW = 182f, StatBarH = 14.4f;
     const float QuickW = 250f, QuickH = 70f;
     const float TopH = 58f;            // modal header height
     const float BodyPad = 14f;
@@ -125,7 +144,7 @@ public class Menu_UI : MonoBehaviour
     public static bool IsOpen { get; private set; }
     public static Menu_UI Instance { get; private set; }
     public float StatBarWidth { get { return StatBarW; } }
-    public float StatusStackTop { get { return StatBase + 3f * StatBarH + 2f * statBarSpacing; } }
+    public float StatusStackTop { get { return statBarBaseY + 3f * StatBarH + 2f * statBarSpacing; } }
 
     RectTransform canvasRt, modal, winRt, content;
     CanvasGroup modalGroup;
@@ -136,12 +155,33 @@ public class Menu_UI : MonoBehaviour
 
     Sprite barGradientSprite;
 
-    class QuickSlotView { public GameObject baseVisual; public Image itemIcon; public TextMeshProUGUI count; }
-    QuickSlotView foodSlot, drinkSlot;
+    class QuickSlotView
+    {
+        public GameObject baseVisual; public Image itemIcon; public TextMeshProUGUI count;
+        public System.Action<Color> setBorder;
+    }
+    readonly QuickSlotView[] quickViews = new QuickSlotView[Player_Inventory.QuickSlotCount];
+    float nextQuickRefresh;
+
+    // target switch widget (Q + Player / Monkey)
+    class TargetIconView { public Image icon; public TextMeshProUGUI letter; public System.Action<Color, Color> setColors; }
+    TargetIconView targetPlayerView, targetMonkeyView;
+    RectTransform keycapRt;
+    Sprite keycapSprite;
+    float keyPunchStart = -10f;
+    bool lastTargetMonkey;
+
+    // keycap palette (same as Interact_Prompt_UI)
+    static readonly Color kOutline = new Color(18 / 255f, 16 / 255f, 28 / 255f);
+    static readonly Color kKeyBg   = new Color(255 / 255f, 248 / 255f, 231 / 255f);
+    static readonly Color kKeyLight = Color.white;
+    static readonly Color kKeyLip  = new Color(184 / 255f, 164 / 255f, 136 / 255f);
+    static readonly Color kKeyText = new Color(34 / 255f, 28 / 255f, 46 / 255f);
 
     UnityAction<int, int> healthListener, hungerListener, thirstListener;
     UnityAction deathListener;
     System.Action inventoryListener;
+    System.Action<Player_Inventory.QuickTarget> quickTargetListener;
     System.Action<Upgrade_Data, int> upgradeListener;
 
     bool playerDead = false;
@@ -194,6 +234,7 @@ public class Menu_UI : MonoBehaviour
     void OnDestroy()
     {
         if (Instance == this) Instance = null;
+        if (keycapSprite != null) { Destroy(keycapSprite.texture); Destroy(keycapSprite); }
         IsOpen = false;
         DisconnectHealth(); DisconnectSurvival(); DisconnectUpgrades();
     }
@@ -256,6 +297,8 @@ public class Menu_UI : MonoBehaviour
         {
             inventoryListener = OnInventoryChanged;
             inventory.Changed += inventoryListener;
+            quickTargetListener = t => RefreshQuickSlots();
+            inventory.QuickTargetChanged += quickTargetListener;
         }
         RefreshQuickSlots();
     }
@@ -264,6 +307,7 @@ public class Menu_UI : MonoBehaviour
         if (hunger != null && hungerListener != null) hunger.onHungerChanged.RemoveListener(hungerListener);
         if (thirst != null && thirstListener != null) thirst.onThirstChanged.RemoveListener(thirstListener);
         if (inventory != null && inventoryListener != null) inventory.Changed -= inventoryListener;
+        if (inventory != null && quickTargetListener != null) inventory.QuickTargetChanged -= quickTargetListener;
     }
     void OnHungerChanged(int cur, int max)
     {
@@ -347,10 +391,11 @@ public class Menu_UI : MonoBehaviour
         Place(qb, BR, BR, new Vector2(-16f, 16f), new Vector2(QuickW, QuickH));
         HL(qb.gameObject, 6, 8);
 
-        MakeSlot(qb, iconSlotWeapon, "", "1");
-        foodSlot = MakeSlot(qb, iconSlotFood, "", "2");
-        drinkSlot = MakeSlot(qb, iconSlotDrink, "", "3");
-        MakeSlot(qb, iconSlotCombo, "", "4");
+        // 4 dynamic slots, filled by Player_Inventory (auto-assigned on pickup)
+        for (int i = 0; i < quickViews.Length; i++)
+            quickViews[i] = MakeSlot(qb, iconSlotEmpty, "", (i + 1).ToString(), i);
+
+        BuildTargetSwitch();
 
         // Toggle Cam Lock dihapus. Tinggal Auto Orbit, digeser ke kiri supaya ada ruang
         // untuk ikon Cooldown_UI di samping kiri Quickbar (atur lewat autoOrbitToggleX / Y).
@@ -363,9 +408,9 @@ public class Menu_UI : MonoBehaviour
     {
         float step = StatBarH + statBarSpacing;
 
-        thirstFill = BuildStatBar("ThirstBar", cBlue, StatBase, iconThirst, statIconOffsetThirst);
-        hungerFill = BuildStatBar("HungerBar", cOrange, StatBase + step, iconHunger, statIconOffsetHunger);
-        hpFill = BuildStatBar("HealthBar", cRed, StatBase + 2f * step, iconHealth, statIconOffsetHealth);
+        thirstFill = BuildStatBar("ThirstBar", cBlue, statBarBaseY, iconThirst, statIconOffsetThirst);
+        hungerFill = BuildStatBar("HungerBar", cOrange, statBarBaseY + step, iconHunger, statIconOffsetHunger);
+        hpFill = BuildStatBar("HealthBar", cRed, statBarBaseY + 2f * step, iconHealth, statIconOffsetHealth);
     }
 
     RectTransform BuildStatBar(string objName, Color fillColor, float y, Sprite icon, float xOffset)
@@ -432,7 +477,7 @@ public class Menu_UI : MonoBehaviour
         return Sprite.Create(tex, new Rect(0, 0, width, height), new Vector2(0.5f, 0.5f));
     }
 
-    QuickSlotView MakeSlot(Transform parent, Sprite s, string letter, string num)
+    QuickSlotView MakeSlot(Transform parent, Sprite s, string letter, string num, int index)
     {
         var slot = Box(parent, "Slot" + num, W(0.06f), W(0.10f), 6);
         slot.rectTransform.sizeDelta = new Vector2(54f, 54f);
@@ -452,36 +497,175 @@ public class Menu_UI : MonoBehaviour
         v.count = T(slot.transform, "", 11f, cTextDim, TextAlignmentOptions.BottomRight);
         Stretch(v.count.rectTransform, 0, 2, 5, 0);
 
-        Hoverable(slot, W(0.12f), cAccent, 0.95f);
-        Click(slot, null);
+        var hv = Hoverable(slot, W(0.12f), cAccent, 0.95f);
+        v.setBorder = c => hv.SetColors(W(0.06f), W(0.12f), c, cAccent);
+
+        int idx = index;
+        Click(slot, () => { if (inventory != null && !playerDead && !IsOpen) inventory.UseQuickSlot(idx); });
         return v;
     }
 
     void RefreshQuickSlots()
     {
-        UpdateQuickSlot(foodSlot, Item_Type.Food);
-        UpdateQuickSlot(drinkSlot, Item_Type.Drink);
+        bool monkey = inventory != null && inventory.quickTarget == Player_Inventory.QuickTarget.Monkey;
+        for (int i = 0; i < quickViews.Length; i++) UpdateQuickSlot(quickViews[i], i, monkey);
+
+        if (monkey != lastTargetMonkey) { lastTargetMonkey = monkey; keyPunchStart = Time.unscaledTime; }
+        UpdateTargetIcon(targetPlayerView, !monkey, cGreen);
+        UpdateTargetIcon(targetMonkeyView, monkey, cOrange);
     }
 
-    void UpdateQuickSlot(QuickSlotView v, Item_Type type)
+    // =====================================================
+    // Target switch: [Q] [Player] [Monkey]
+    // =====================================================
+    // base sizes at targetSwitchScale = 1
+    const float KeycapSize = 26f, TargetIconSize = 30f, SwitchPad = 6f, SwitchGap = 5f;
+    float SwS { get { return Mathf.Max(0.1f, targetSwitchScale); } }
+
+    void BuildTargetSwitch()
+    {
+        float k = SwS;
+        float w = (SwitchPad * 2f + KeycapSize + TargetIconSize * 2f + SwitchGap * 2f) * k;
+        float h = (TargetIconSize + SwitchPad * 2f) * k;
+
+        // on top of the Quickbar, right edges aligned (pivot = bottom-right)
+        float x = -16f;
+        float y = 16f + QuickH + targetSwitchGap;
+
+        var panel = Glass(canvasRt, "TargetSwitch", 6).rectTransform;
+        Place(panel, BR, BR, new Vector2(x, y) + targetSwitchOffset, new Vector2(w, h));
+        HL(panel.gameObject, SwitchGap * k, Mathf.RoundToInt(SwitchPad * k));
+
+        BuildKeycap(panel, "Q");
+        targetPlayerView = BuildTargetIcon(panel, iconTargetPlayer, "P", Player_Inventory.QuickTarget.Player);
+        targetMonkeyView = BuildTargetIcon(panel, iconTargetMonkey, "M", Player_Inventory.QuickTarget.Monkey);
+
+        lastTargetMonkey = inventory != null && inventory.quickTarget == Player_Inventory.QuickTarget.Monkey;
+    }
+
+    // Pixel keycap, same look as Interact_Prompt_UI's [E] but smaller
+    void BuildKeycap(Transform parent, string key)
+    {
+        if (keycapSprite == null) keycapSprite = CreateKeycapSprite();
+
+        keycapRt = R("KeycapQ", parent);
+        keycapRt.sizeDelta = new Vector2(KeycapSize, KeycapSize) * SwS;
+        var img = keycapRt.gameObject.AddComponent<Image>();
+        img.sprite = keycapSprite;
+        img.type = Image.Type.Sliced;
+        img.pixelsPerUnitMultiplier = 0.46f / SwS;   // E uses 0.35 at 34 px; scaled to keep the border proportional
+        img.color = Color.white;
+        img.raycastTarget = true;
+
+        TMP_FontAsset f = keycapFont;
+        if (f == null)
+        {
+            var prompt = FindFirstObjectByType<Interact_Prompt_UI>();
+            if (prompt != null) f = prompt.pixelFont;
+        }
+
+        var trt = R("Text", keycapRt);
+        trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one;
+        trt.offsetMin = new Vector2(0f, 2f * SwS);    // sit on the top face, above the 3D lip
+        trt.offsetMax = Vector2.zero;
+        var t = trt.gameObject.AddComponent<TextMeshProUGUI>();
+        t.text = key;
+        t.fontSize = 13f * SwS;
+        t.color = kKeyText;
+        t.alignment = TextAlignmentOptions.Center;
+        t.fontStyle = FontStyles.Bold;
+        t.raycastTarget = false;
+        if (f != null) t.font = f; else if (font != null) t.font = font;
+
+        Click(img, () => { if (inventory != null && !playerDead && !IsOpen) inventory.ToggleQuickTarget(); });
+    }
+
+    TargetIconView BuildTargetIcon(Transform parent, Sprite s, string letter, Player_Inventory.QuickTarget target)
+    {
+        var box = Box(parent, "Target" + target, W(0.05f), W(0.10f), 6);
+        box.rectTransform.sizeDelta = new Vector2(TargetIconSize, TargetIconSize) * SwS;
+        var v = new TargetIconView();
+
+        if (s != null)
+        {
+            if (s.texture != null) s.texture.filterMode = FilterMode.Point;
+            float ip = 3f * SwS;
+            var r = R("Icon", box.transform); Stretch(r, ip, ip, ip, ip);
+            v.icon = r.gameObject.AddComponent<Image>();
+            v.icon.sprite = s; v.icon.preserveAspect = true; v.icon.raycastTarget = false;
+        }
+        else v.letter = T(box.transform, letter, 14f * SwS, cText);
+
+        var hv = Hoverable(box, W(0.12f), cAccent, 0.95f);
+        v.setColors = (fill, border) => hv.SetColors(fill, fill, border, border);
+
+        Click(box, () => { if (inventory != null && !playerDead && !IsOpen) inventory.SetQuickTarget(target); });
+        return v;
+    }
+
+    void UpdateTargetIcon(TargetIconView v, bool active, Color tc)
     {
         if (v == null) return;
-        Item_Data pick = null; bool usable = false;
-        if (inventory != null)
+        float b = inactiveIconBrightness;
+        Color iconCol = active ? Color.white : new Color(b, b, b, 0.85f);
+        if (v.icon != null) v.icon.color = iconCol;
+        if (v.letter != null) v.letter.color = active ? tc : new Color(tc.r * b, tc.g * b, tc.b * b, 0.85f);
+
+        if (v.setColors != null)
         {
-            foreach (var s in inventory.slots)
+            if (active) v.setColors(new Color(tc.r, tc.g, tc.b, 0.18f), new Color(tc.r, tc.g, tc.b, 0.9f));
+            else v.setColors(new Color(0f, 0f, 0f, 0.25f), W(0.08f));
+        }
+    }
+
+    // 9x9 chamfered pixel bevel (copy of Interact_Prompt_UI.CreatePixelBevelSprite, keycap colors, lip 2 px)
+    static Sprite CreateKeycapSprite()
+    {
+        const int size = 9;
+        const int lip = 2;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Point,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        Color clear = new Color(0, 0, 0, 0);
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
             {
-                if (s.IsEmpty || s.item.type != type) continue;
-                bool u = inventory.CanUse(s.item);
-                if (pick == null || (u && !usable)) { pick = s.item; usable = u; }
-                if (usable) break;
+                bool outerCorner = (x == 0 || x == size - 1) && (y == 0 || y == size - 1);
+                if (outerCorner) { tex.SetPixel(x, y, clear); continue; }
+
+                bool border = (x == 0 || x == size - 1 || y == 0 || y == size - 1) ||
+                              ((x == 1 || x == size - 2) && (y == 1 || y == size - 2));
+                if (border) { tex.SetPixel(x, y, kOutline); continue; }
+
+                if (y >= 1 && y <= lip) { tex.SetPixel(x, y, kKeyLip); continue; }
+                if (y == size - 2 || x == 1) { tex.SetPixel(x, y, kKeyLight); continue; }
+                tex.SetPixel(x, y, kKeyBg);
             }
         }
+        tex.Apply();
+        return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0,
+                             SpriteMeshType.FullRect, new Vector4(4, 4, 4, 4));
+    }
+
+    void UpdateQuickSlot(QuickSlotView v, int index, bool monkey)
+    {
+        if (v == null) return;
+        Item_Data pick = inventory != null ? inventory.GetQuickItem(index) : null;
+        bool usable = pick != null && inventory.CanUseQuickSlot(index);
+
         bool show = pick != null && pick.icon != null;
         v.itemIcon.gameObject.SetActive(show);
-        v.baseVisual.SetActive(!show);
+        v.baseVisual.SetActive(pick == null);
         if (show) { v.itemIcon.sprite = pick.icon; v.itemIcon.color = usable ? Color.white : new Color(1, 1, 1, .45f); }
         v.count.text = pick != null ? "×" + inventory.CountOf(pick) : "";
+
+        // border color follows the target (green = Player, orange = Monkey)
+        Color tc = monkey ? cOrange : cGreen;
+        if (v.setBorder != null) v.setBorder(new Color(tc.r, tc.g, tc.b, pick != null ? 0.65f : 0.30f));
     }
 
     // .cam-toggle
@@ -711,6 +895,14 @@ public class Menu_UI : MonoBehaviour
         Place(dot.rectTransform, TL, TL, new Vector2(5f, -5f), new Vector2(7f, 7f));
         var cnt = T(cell.transform, "×" + s.count, 11f, cTextDim, TextAlignmentOptions.BottomRight);
         Stretch(cnt.rectTransform, 0, 3, 5, 0);
+
+        // quickbar slot number (1-4) if this item is on the quickbar
+        int q = inventory.QuickIndexOf(it);
+        if (q >= 0)
+        {
+            var qt = T(cell.transform, (q + 1).ToString(), 11f, cAccent, TextAlignmentOptions.TopRight);
+            Stretch(qt.rectTransform, 0, 0, 5, 3);
+        }
 
         int idx = index;
         Hoverable(cell, W(0.10f), W(0.22f), 0.96f);
@@ -993,36 +1185,6 @@ public class Menu_UI : MonoBehaviour
         Audio_Manager.Instance.PlaySFX(pickupSfx, pickupSfxVolume, pitch);
     }
 
-    static bool ConsumeKeyDown(int offset)
-    {
-#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
-        var k = UnityEngine.InputSystem.Keyboard.current;
-        if (k == null) return false;
-        switch (offset)
-        {
-            case 0: return k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame;
-            case 1: return k.digit3Key.wasPressedThisFrame || k.numpad3Key.wasPressedThisFrame;
-        }
-        return false;
-#else
-        return Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha2 + offset))
-            || Input.GetKeyDown((KeyCode)((int)KeyCode.Keypad2 + offset));
-#endif
-    }
-    bool ConsumeFirstUsable(Item_Type type)
-    {
-        if (inventory == null) return false;
-        for (int i = 0; i < inventory.slots.Count; i++)
-        {
-            var s = inventory.slots[i];
-            if (s.IsEmpty || s.item.type != type) continue;
-            if (!inventory.CanUse(s.item)) continue;
-            inventory.ConsumeAt(i);
-            return true;
-        }
-        return false;
-    }
-
     void Update()
     {
         float dt = Time.unscaledDeltaTime;
@@ -1038,10 +1200,21 @@ public class Menu_UI : MonoBehaviour
             backpackIcon.localScale = Vector3.one * sc;
         }
 
-        if (handleConsumeHotkeys && inventory != null && !IsOpen && !playerDead)
+        // Q keycap punch when the target changes
+        if (keycapRt != null)
         {
-            if (ConsumeKeyDown(0)) ConsumeFirstUsable(Item_Type.Food);
-            if (ConsumeKeyDown(1)) ConsumeFirstUsable(Item_Type.Drink);
+            float kt = Time.unscaledTime - keyPunchStart;
+            float ks = 1f;
+            if (kt < 0.5f) ks = 1f - 0.18f * Mathf.Exp(-10f * kt) * Mathf.Cos(kt * 22f);
+            keycapRt.localScale = Vector3.one * ks;
+        }
+
+        // Quickbar hotkeys (1-4, Q) are handled by Player_Inventory.
+        // Light periodic refresh so the fade follows monkey stats too (no event from Monkey_*).
+        if (Time.unscaledTime >= nextQuickRefresh)
+        {
+            nextQuickRefresh = Time.unscaledTime + 0.25f;
+            RefreshQuickSlots();
         }
     }
 }
