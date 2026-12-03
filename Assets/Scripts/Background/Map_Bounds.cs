@@ -3,23 +3,24 @@ using UnityEngine;
 using UnityEngine.Tilemaps;
 
 /// <summary>
-/// Batas map. Ukurannya diambil langsung dari generator tanah, jadi selalu pas dengan tanah.
-/// Mendukung Ground_Generator DAN Ground_Generator_Zone.
+/// Batas map. Mendukung Ground_Generator (map berbatas) DAN Ground_Generator_Zone (map INFINITE).
 /// Tempelkan di GameObject kosong (misalnya "MapBounds"). Hanya boleh ada satu di scene.
 ///
-/// Ada dua persegi:
-/// - GroundRect : seluruh tanah (dipakai untuk batas kamera).
-/// - WalkRect   : area boleh dilalui = GroundRect dikurangi "Walk Inset" (dipakai karakter).
+/// MODE INFINITE (otomatis kalau Source = GroundGenerator dan yang dipakai Ground_Generator_Zone):
+/// - Tidak ada batas map. Player boleh berjalan ke mana saja, hanya air yang memblokir.
+/// - GroundRect / WalkRect = persegi dari chunk yang sedang dimuat (bergerak mengikuti player, diperbarui
+///   tiap chunk dimuat/dibuang). Script lama yang memakai WalkRect (Map_Bounds_Clamp, Crate_Spawner,
+///   Map_Bounds_CameraLink) tetap jalan: persegi ini selalu mengelilingi player dengan margin beberapa chunk.
+/// - IsOutsideWalkArea selalu false, jadi player tidak pernah berhenti karena "tepi map".
+/// - RandomPoint() menghindari air. Untuk spawner ada juga TryGetLandPointAround().
 ///
-/// FITUR BARU - Blokir Air:
-/// Kalau Ground_Generator_Zone punya laut, sel air tidak boleh dilalui.
+/// Blokir Air:
 /// - IsWater(posisi)                    : apakah titik dunia sudah melewati garis pantai (transisi pasir -> air).
 /// - ResolveMove(dari, delta, out blok) : hitung posisi akhir setelah gerak, tidak menembus air
 ///                                        (bisa menyusuri pantai kalau Slide Along Water aktif).
 ///                                        'blok' = true kalau pemain praktis berhenti total.
-/// Player_Movement memakai ResolveMove: saat blok, player berhenti dan animasinya berhenti.
 ///
-/// Batas otomatis diperbarui setiap generator selesai generate (termasuk Regenerate).
+/// Batas otomatis diperbarui setiap generator selesai generate dan setiap chunk berubah.
 /// </summary>
 [DefaultExecutionOrder(-100)]
 public class Map_Bounds : MonoBehaviour
@@ -30,7 +31,7 @@ public class Map_Bounds : MonoBehaviour
     public enum Source { FromTilemap = 0, Manual = 1, GroundGenerator = 2 }
 
     [Header("Sumber Batas")]
-    [Tooltip("GroundGenerator (disarankan): ukuran persis dari Ground_Generator atau Ground_Generator_Zone.\n" +
+    [Tooltip("GroundGenerator (disarankan): ukuran dari Ground_Generator atau Ground_Generator_Zone.\n" +
              "FromTilemap: dari isi Tilemap. Manual: pakai angka di bawah.")]
     public Source source = Source.GroundGenerator;
     [Tooltip("Ground_Generator_Zone yang dipakai. Kosong = dicari otomatis di scene (diutamakan dibanding Ground_Generator).")]
@@ -45,7 +46,7 @@ public class Map_Bounds : MonoBehaviour
     public Vector2 manualSize = new Vector2(30f, 20f);
 
     [Header("Area Jalan")]
-    [Tooltip("Batas jalan ditarik ke dalam dari tepi tanah (unit). Ruang ini bisa diisi dekorasi pohon/batu di tepi.")]
+    [Tooltip("Batas jalan ditarik ke dalam dari tepi tanah (unit). Di mode infinite ini hanya berlaku untuk persegi chunk yang dimuat.")]
     [Min(0f)] public float walkInset = 1f;
 
     [Header("Blokir Air")]
@@ -58,22 +59,38 @@ public class Map_Bounds : MonoBehaviour
     [Tooltip("Geser titik cek dari posisi transform player (unit). Isi kalau pivot sprite di tengah badan, " +
              "mis. (0, -0.3) supaya yang dicek adalah kaki. 0 = posisi transform.")]
     public Vector2 waterCheckOffset = Vector2.zero;
-    [Tooltip("Player juga berhenti (animasi ikut berhenti) saat mencapai tepi Walk Rect (batas map).")]
+    [Tooltip("Player juga berhenti saat mencapai tepi Walk Rect (batas map). TIDAK berlaku di mode infinite.")]
     public bool blockMapBounds = true;
     [Tooltip("Kalau player menabrak air secara miring, ia menyusuri pantai (satu sumbu tetap jalan). " +
              "Kalau mati, player langsung berhenti di semua arah menuju air.")]
     public bool slideAlongWater = true;
     [Tooltip("Gerak dianggap 'berhenti/terblokir' kalau hanya tersisa kurang dari porsi ini dari gerak yang diminta (0..1).")]
     [Range(0.05f, 0.9f)] public float blockedRatio = 0.3f;
-    [Tooltip("Gambar sel air di Scene view saat Play (biru).")]
+
+    [Header("Spawn di Darat (mode infinite)")]
+    [Tooltip("Titik spawn dianggap darat kalau alpha air di titik itu kurang dari nilai ini. Kecil = menjauh dari pantai.")]
+    [Range(0f, 0.5f)] public float landMaxWaterAlpha = 0.05f;
+    [Tooltip("Jumlah percobaan mencari titik darat acak.")]
+    [Range(5, 100)] public int landSearchAttempts = 30;
+
+    [Header("Gizmo")]
+    [Tooltip("Gambar sel air di Scene view saat Play (biru), di sekitar kamera.")]
     public bool drawWaterGizmo = true;
+    [Tooltip("Radius area gizmo air di sekitar kamera (sel).")]
+    [Range(4, 40)] public int gizmoRadiusCells = 16;
 
     // ===== Info dari luar =====
     public bool IsReady { get; private set; }
     public Rect GroundRect { get; private set; }
     public Rect WalkRect { get; private set; }
 
-    /// <summary>Dipanggil setiap batas selesai dihitung (setelah tanah jadi atau Refresh()).</summary>
+    /// <summary>True kalau memakai Ground_Generator_Zone (map tanpa batas). Tidak ada batas map, hanya air.</summary>
+    public bool IsInfinite
+    {
+        get { return source == Source.GroundGenerator && zone != null && zone.IsInfinite; }
+    }
+
+    /// <summary>Dipanggil setiap batas selesai dihitung (tanah jadi, chunk berubah, atau Refresh()).</summary>
     public event System.Action BoundsChanged;
 
     // Generator yang sedang didengarkan (salah satu saja yang terisi)
@@ -104,7 +121,11 @@ public class Map_Bounds : MonoBehaviour
         {
             Resolve(out zone, out gen);
 
-            if (zone != null) zone.Generated += OnGroundGenerated;
+            if (zone != null)
+            {
+                zone.Generated += OnGroundGenerated;
+                zone.ChunksChanged += OnGroundGenerated;
+            }
             else if (gen != null) gen.Generated += OnGroundGenerated;
             else Debug.LogWarning("[Map_Bounds] Ground_Generator_Zone / Ground_Generator tidak ditemukan di scene. Memakai ukuran manual.", this);
         }
@@ -153,7 +174,11 @@ public class Map_Bounds : MonoBehaviour
 
     private void OnDestroy()
     {
-        if (zone != null) zone.Generated -= OnGroundGenerated;
+        if (zone != null)
+        {
+            zone.Generated -= OnGroundGenerated;
+            zone.ChunksChanged -= OnGroundGenerated;
+        }
         if (gen != null) gen.Generated -= OnGroundGenerated;
         if (Instance == this) Instance = null;
         BoundsChanged = null;
@@ -164,7 +189,7 @@ public class Map_Bounds : MonoBehaviour
         Refresh();
     }
 
-    /// <summary>Hitung ulang batas. Otomatis dipanggil saat generator selesai generate.</summary>
+    /// <summary>Hitung ulang batas. Otomatis dipanggil saat generator selesai generate / chunk berubah.</summary>
     public void Refresh()
     {
         Rect ground;
@@ -178,7 +203,7 @@ public class Map_Bounds : MonoBehaviour
 
     // ===== Fungsi bantu (bisa dipanggil dari script lain) =====
 
-    /// <summary>Apakah titik ada di dalam area jalan.</summary>
+    /// <summary>Apakah titik ada di dalam area jalan (di mode infinite: di dalam persegi chunk yang dimuat).</summary>
     public bool Contains(Vector2 p)
     {
         Rect r = IsReady ? WalkRect : Inset(PreviewRect(), walkInset);
@@ -193,21 +218,71 @@ public class Map_Bounds : MonoBehaviour
         return new Vector2(Mathf.Clamp(p.x, r.xMin, r.xMax), Mathf.Clamp(p.y, r.yMin, r.yMax));
     }
 
-    /// <summary>Titik acak di dalam area jalan.</summary>
+    /// <summary>
+    /// Titik acak di dalam area jalan. Di mode infinite titik dicoba beberapa kali supaya jatuh di darat
+    /// (bukan air / pantai dangkal).
+    /// </summary>
     public Vector2 RandomPoint()
     {
         Rect r = IsReady ? WalkRect : Inset(PreviewRect(), walkInset);
-        return new Vector2(Random.Range(r.xMin, r.xMax), Random.Range(r.yMin, r.yMax));
+        Vector2 p = new Vector2(Random.Range(r.xMin, r.xMax), Random.Range(r.yMin, r.yMax));
+
+        if (!IsInfinite || !ZoneHasWater()) return p;
+
+        for (int i = 0; i < landSearchAttempts; i++)
+        {
+            if (IsDryLand(p)) return p;
+            p = new Vector2(Random.Range(r.xMin, r.xMax), Random.Range(r.yMin, r.yMax));
+        }
+        return p;
+    }
+
+    /// <summary>
+    /// Cari titik darat acak di cincin antara minDist dan maxDist dari center (cocok untuk spawn zombie / crate
+    /// di sekitar player di map infinite). False kalau semua percobaan jatuh di air.
+    /// </summary>
+    public bool TryGetLandPointAround(Vector2 center, float minDist, float maxDist, out Vector2 point)
+    {
+        float lo = Mathf.Max(0f, Mathf.Min(minDist, maxDist));
+        float hi = Mathf.Max(lo + 0.01f, maxDist);
+
+        for (int i = 0; i < landSearchAttempts; i++)
+        {
+            float ang = Random.value * Mathf.PI * 2f;
+            float d = Mathf.Lerp(lo, hi, Mathf.Sqrt(Random.value));
+            Vector2 p = center + new Vector2(Mathf.Cos(ang), Mathf.Sin(ang)) * d;
+
+            if (IsDryLand(p))
+            {
+                point = p;
+                return true;
+            }
+        }
+
+        point = center;
+        return false;
+    }
+
+    /// <summary>True kalau titik berupa darat kering (bukan air dan tidak di pantai dangkal). True kalau tidak ada air.</summary>
+    public bool IsDryLand(Vector2 p)
+    {
+        if (!ZoneHasWater()) return true;
+        return waterZone.WaterAlphaAtWorld(p) < landMaxWaterAlpha;
     }
 
     // ===== Air =====
+
+    private bool ZoneHasWater()
+    {
+        if (waterZone == null) Resolve(out waterZone, out _); // generator mungkin baru muncul
+        return waterZone != null && waterZone.HasGenerated && waterZone.HasWater;
+    }
 
     /// <summary>True kalau ada zona air yang sudah digenerate dan Block Water aktif.</summary>
     public bool HasActiveWater()
     {
         if (!blockWater) return false;
-        if (waterZone == null) Resolve(out waterZone, out _); // generator mungkin baru muncul
-        return waterZone != null && waterZone.HasGenerated && waterZone.HasWater;
+        return ZoneHasWater();
     }
 
     /// <summary>
@@ -220,9 +295,13 @@ public class Map_Bounds : MonoBehaviour
         return WaterAtPoint(worldPos + waterCheckOffset);
     }
 
-    /// <summary>True kalau titik (posisi transform player) di luar Walk Rect. Selalu false kalau Block Map Bounds mati.</summary>
+    /// <summary>
+    /// True kalau titik (posisi transform player) di luar Walk Rect. Selalu false kalau Block Map Bounds mati,
+    /// dan selalu false di mode infinite (map tanpa batas).
+    /// </summary>
     public bool IsOutsideWalkArea(Vector2 p)
     {
+        if (IsInfinite) return false;
         if (!blockMapBounds || !IsReady) return false;
 
         const float tol = 0.01f; // toleransi kecil supaya player yang tepat di tepi tidak dianggap di luar
@@ -248,7 +327,9 @@ public class Map_Bounds : MonoBehaviour
 
         float len = delta.magnitude;
         if (len < 1e-6f) return from + delta;
-        if (!HasActiveWater() && !(blockMapBounds && IsReady)) return from + delta;
+
+        bool boundsActive = !IsInfinite && blockMapBounds && IsReady;
+        if (!HasActiveWater() && !boundsActive) return from + delta;
         if (IsBlockedAt(from)) return from + delta; // sudah di air / di luar batas: biarkan keluar
 
         int steps = Mathf.Clamp(Mathf.CeilToInt(len / 0.2f), 1, 25);
@@ -279,17 +360,7 @@ public class Map_Bounds : MonoBehaviour
     /// <summary>Apakah titik dunia berada di air, menurut alpha air yang digambar generator (garis pantai halus).</summary>
     private bool WaterAtPoint(Vector2 p)
     {
-        Rect r = waterZone.GroundWorldRect;
-        int gw = Mathf.Max(5, waterZone.gridWidth);
-        int gh = Mathf.Max(5, waterZone.gridHeight);
-
-        float cw = r.width / gw;
-        float ch = r.height / gh;
-        if (cw <= 0f || ch <= 0f) return false;
-
-        float cx = (p.x - r.xMin) / cw;
-        float cy = (p.y - r.yMin) / ch;
-        return waterZone.WaterAlphaAtCell(cx, cy) >= waterBlockAlpha; // di luar grid = 0
+        return waterZone.WaterAlphaAtWorld(p) >= waterBlockAlpha;
     }
 
     // ===== Perhitungan =====
@@ -360,15 +431,15 @@ public class Map_Bounds : MonoBehaviour
         g = cachedGen;
     }
 
-    /// <summary>Persegi untuk preview / sebelum tanah siap: rencana tanah dari generator, atau manual.</summary>
+    /// <summary>Persegi untuk preview / sebelum tanah siap: rencana tanah dari generator lama, atau manual.</summary>
     private Rect PreviewRect()
     {
         if (source == Source.GroundGenerator)
         {
             Resolve(out Ground_Generator_Zone z, out Ground_Generator g);
 
-            if (z != null && z.TryGetPlannedRect(out Rect plannedZone)) return plannedZone;
-            if (g != null && g.TryGetPlannedRect(out Rect planned)) return planned;
+            // Generator zona infinite tidak punya rencana ukuran tetap: pakai manual sampai chunk pertama jadi
+            if (z == null && g != null && g.TryGetPlannedRect(out Rect planned)) return planned;
         }
         return ManualRect();
     }
@@ -414,7 +485,7 @@ public class Map_Bounds : MonoBehaviour
         return true;
     }
 
-    // ===== Gizmo: hijau = seluruh tanah, kuning = area jalan, biru = sel air (saat Play) =====
+    // ===== Gizmo: hijau = tanah yang dimuat, kuning = area jalan, biru = air di sekitar kamera (saat Play) =====
 
     private void OnDrawGizmos()
     {
@@ -426,24 +497,31 @@ public class Map_Bounds : MonoBehaviour
         Gizmos.color = Color.yellow;
         DrawRect(w);
 
-        if (drawWaterGizmo && Application.isPlaying && waterZone != null && waterZone.HasGenerated && waterZone.HasWater)
-        {
-            Rect r = waterZone.GroundWorldRect;
-            int gw = Mathf.Max(5, waterZone.gridWidth);
-            int gh = Mathf.Max(5, waterZone.gridHeight);
-            float cw = r.width / gw;
-            float ch = r.height / gh;
+        if (!drawWaterGizmo || !Application.isPlaying) return;
+        if (waterZone == null || !waterZone.HasGenerated || !waterZone.HasWater) return;
 
-            RectInt wc = waterZone.WaterCells;
-            Gizmos.color = new Color(0.2f, 0.5f, 1f, 0.35f);
-            for (int y = wc.yMin; y < wc.yMax; y++)
+        // Pusat gizmo: kamera kalau ada, kalau tidak tengah persegi tanah
+        Vector2 center = Camera.main != null ? (Vector2)Camera.main.transform.position : g.center;
+
+        // Ukuran sel dalam unit dunia, dihitung dari konversi dunia -> sel (tanpa perlu akses internal generator)
+        Vector2 c0 = waterZone.WorldToCell(center);
+        Vector2 cx = waterZone.WorldToCell(center + Vector2.right);
+        Vector2 cy = waterZone.WorldToCell(center + Vector2.up);
+        float perUnitX = cx.x - c0.x, perUnitY = cy.y - c0.y;
+        if (Mathf.Abs(perUnitX) < 1e-5f || Mathf.Abs(perUnitY) < 1e-5f) return;
+
+        float csx = 1f / perUnitX, csy = 1f / perUnitY;
+        int baseX = Mathf.FloorToInt(c0.x), baseY = Mathf.FloorToInt(c0.y);
+        int R = gizmoRadiusCells;
+
+        Gizmos.color = new Color(0.2f, 0.5f, 1f, 0.35f);
+        for (int y = baseY - R; y <= baseY + R; y++)
+        {
+            for (int x = baseX - R; x <= baseX + R; x++)
             {
-                for (int x = wc.xMin; x < wc.xMax; x++)
-                {
-                    if (!waterZone.IsWaterCell(x, y)) continue;
-                    Vector3 c = new Vector3(r.xMin + (x + 0.5f) * cw, r.yMin + (y + 0.5f) * ch, 0f);
-                    Gizmos.DrawCube(c, new Vector3(cw * 0.95f, ch * 0.95f, 0f));
-                }
+                Vector2 wp = center + new Vector2((x + 0.5f - c0.x) * csx, (y + 0.5f - c0.y) * csy);
+                if (waterZone.WaterAlphaAtWorld(wp) < waterBlockAlpha) continue;
+                Gizmos.DrawCube(new Vector3(wp.x, wp.y, 0f), new Vector3(csx * 0.95f, csy * 0.95f, 0f));
             }
         }
     }

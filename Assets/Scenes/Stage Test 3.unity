@@ -2527,7 +2527,10 @@ MonoBehaviour:
   blockMapBounds: 0
   slideAlongWater: 1
   blockedRatio: 0.9
+  landMaxWaterAlpha: 0.05
+  landSearchAttempts: 30
   drawWaterGizmo: 1
+  gizmoRadiusCells: 16
 --- !u!4 &1367674927
 Transform:
   m_ObjectHideFlags: 0
@@ -2720,6 +2723,7 @@ MonoBehaviour:
   sheetGrass2: {fileID: 2800000, guid: 80fa9d0824c4c6945a6540c63e0a8555, type: 3}
   sheetSand: {fileID: 2800000, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
   sheetTransition: {fileID: 2800000, guid: f40ab561a14536a41989179f378fe82d, type: 3}
+  sheetPath: {fileID: 0}
   grass:
   - label: Grass_Variants_9_0
     sprite: {fileID: 5817419146341051964, guid: f5b42ecd968c46743b73e37f5f4a0099, type: 3}
@@ -2803,6 +2807,7 @@ MonoBehaviour:
   - label: Seamless_Cartoon_Desert_Sand_Texture_1536x1536_8
     sprite: {fileID: -776670613, guid: 7245f041fd83f1a41876dd1f25e4b834, type: 3}
     percent: 7.5000005
+  pathTiles: []
   transition:
   - {fileID: 5747591819391045365, guid: f40ab561a14536a41989179f378fe82d, type: 3}
   - {fileID: 689436263, guid: f40ab561a14536a41989179f378fe82d, type: 3}
@@ -2813,31 +2818,31 @@ MonoBehaviour:
   - {fileID: -878589206, guid: f40ab561a14536a41989179f378fe82d, type: 3}
   - {fileID: 2016536430, guid: f40ab561a14536a41989179f378fe82d, type: 3}
   - {fileID: -349185440, guid: f40ab561a14536a41989179f378fe82d, type: 3}
-  gridWidth: 25
-  gridHeight: 25
-  centerOnThis: 1
-  placement: 0
-  minSizeFraction: 0.3
-  maxSizeFraction: 0.6
-  shape: 0
+  chunkSize: 8
+  loadRadius: 1
+  maxChunksPerFrame: 1
+  followTarget: {fileID: 0}
+  alignOriginToPlayer: 1
+  regionSize: 36
+  minIslandRadius: 6
+  maxIslandRadius: 9
   edgeRoughness: 0.25
-  maxTiltDegrees: 30
-  squareness: 0.5
+  maxStretch: 0
+  centerJitter: 0.1
+  sandMargin: 2
+  beachVariation: 2
+  pathWidth: 2
+  pathWiggle: 0.15
+  extraConnectionChance: 1
   enableWater: 1
   sheetWater: {fileID: 2800000, guid: 14bacfe50af9608489ea64a70e645f98, type: 3}
   waterPixelsPerUnit: 256
-  minWaterZoneFraction: 0.95
-  maxWaterZoneFraction: 0.95
-  sandMargin: 2
-  beachVariation: 2
   mirrorWaterRepeat: 1
-  keepWaterAwayFromPlayer: 1
-  playerTransform: {fileID: 0}
-  playerSafeRadius: 3
   enableShoreBlend: 1
   shoreFadeWidth: 1
   shoreFadeCurve: 1
   shoreFieldResolution: 8
+  shoreBakeResolution: 128
   enableWaves: 1
   waveShader: {fileID: 4800000, guid: d61d6e0752ac4e54585742b8b33768a5, type: 3}
   waveAmplitude: 0.015
@@ -2849,12 +2854,8 @@ MonoBehaviour:
   seed: 12345
   randomSeedEachPlay: 1
   randomFlip: 0
-  avoidAdjacentRepeat: 1
   autoDetectTransition: 1
   synthesizeInnerCorners: 1
-  mode: 0
-  tilemap: {fileID: 0}
-  saveInScene: 0
   sortingLayerName: Default
   sortingOrder: -100
   generateOnStart: 1

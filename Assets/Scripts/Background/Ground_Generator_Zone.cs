@@ -4,48 +4,30 @@ using UnityEngine;
 using UnityEngine.Tilemaps;
 
 /// <summary>
-/// Generator tanah: rumput + satu area pasir, atau (kalau Enable Water aktif) rumput + pantai pasir + laut besar.
+/// Generator pulau INFINITE: pulau kecil-medium (rumput + pantai pasir) yang dikelilingi air dan
+/// dihubungkan jalan kecil (jalur pasir / tile jalan) yang melintasi air.
 ///
-/// Mode air: laut besar di satu sisi atau pojok map. Pasir menjadi pantai yang mengelilingi laut
-/// di sisi daratan, jadi urutannya: rumput -> peralihan -> pasir -> air (di ujung map).
-/// Rumput tidak pernah menyentuh air (selalu ada pasir minimal Sand Margin sel di antaranya).
-///
-/// FITUR - Gradien Pantai (Shore Blend), versi halus:
-/// Garis pantai dihitung sebagai field halus (water mask di-blur Gaussian), BUKAN per tile, jadi tepinya bulat dan
-/// tidak bertangga. Air digambar dengan alpha yang memudar perlahan ke arah pasir (pasir selalu ada di bawahnya),
-/// jadi pasir -> air menyatu seperti blur lembut tanpa garis tajam.
-///
-/// FITUR - Efek Gelombang Air (subtle), butuh file Ground_WaterWave.shader:
-/// Air digambar di layer sendiri dengan shader yang memberi riak UV halus, kilau lembut, dan garis pantai yang
-/// maju-mundur pelan. Rumput dan pasir tidak ikut bergelombang.
-///
-/// FITUR BARU - Area Aman Player:
-/// Saat generate, air tidak akan dibuat di dekat posisi player (Keep Water Away From Player). Bentuk zona
-/// diundi ulang sampai air jauh dari player, jadi player tidak pernah mulai di dalam air.
-///
-/// FITUR BARU - Deteksi garis pantai halus:
-/// WaterAlphaAtCell(cx, cy) memberi alpha air di titik mana pun (sama persis dengan yang digambar), dipakai
-/// Map_Bounds supaya player berhenti tepat di transisi pasir -> air.
+/// CARA KERJA
+///  - Dunia dibagi jadi "region" (Region Size sel). Tiap region punya satu pulau dengan posisi, ukuran, dan
+///    bentuk yang diundi dari hash(seed, region). Jadi dunia deterministik: seed sama = dunia sama.
+///  - Region (0,0) selalu berisi pulau awal tepat di titik asal generator (di-align ke player kalau Align Origin To Player aktif).
+///  - Antar pulau ada jalan kecil. Tiap pulau PASTI punya jalan menuju pulau yang lebih dekat ke pulau awal,
+///    jadi semua pulau pasti bisa dijangkau. Ditambah jalan ekstra acak (Extra Connection Chance) supaya ada percabangan/loop.
+///  - Map dibangun per chunk (Chunk Size x Chunk Size sel) di sekitar player/kamera, chunk yang jauh dibuang (streaming).
+///  - Jalan: gradien pantai (air memudar halus) dan efek gelombang tetap bekerja, tanpa sambungan antar chunk.
 ///
 /// Butuh sprite sheet:
-///  - Rumput    : di-slice 3 x 3 (variasi dipilih acak sesuai persentase)
+///  - Rumput    : di-slice 3 x 3 (1-2 sheet)
 ///  - Pasir     : di-slice 3 x 3
-///  - Peralihan : 9 tile pinggiran rumput-pasir (urutan Unity: kiri-atas, atas, kanan-atas, kiri, tengah, kanan, kiri-bawah, bawah, kanan-bawah)
-///  - Air       : SATU gambar utuh (tidak perlu di-slice), mis. 1536 x 1356 px, 256 pixel per unit.
-///                Dipotong otomatis saat runtime per sel (256 x 256 px = 1 unit = 1 sel).
+///  - Peralihan : 9 tile pinggiran rumput-pasir
+///  - Jalan     : (opsional) sheet tile jalan di-slice, kalau kosong jalan memakai tile pasir
+///  - Air       : SATU gambar utuh (mis. 1536 x 1356 px, 256 PPU), dipotong otomatis saat runtime per sel
 ///
-/// Cara pakai: tempel di GameObject kosong, drag PNG ke field Sheet, lalu Play
-/// (atau klik kanan komponen > Generate Ground).
-///
-/// GroundWorldRect / HasGenerated / Generated sama seperti Ground_Generator, jadi Map_Bounds tetap bisa dipakai.
-/// Tambahan: WaterCells dan IsWaterCell(x, y) supaya player/zombie bisa dilarang masuk air.
+/// Koordinat sel: sel (0,0) = sel yang kiri-bawahnya ada di posisi GameObject ini. Sel bisa negatif (infinite).
+/// Untuk Map_Bounds pakai WaterAlphaAtWorld(Vector2) / IsWaterAtWorld(Vector2).
 /// </summary>
 public class Ground_Generator_Zone : MonoBehaviour
 {
-    public enum OutputMode { Tilemap, GameObjects }
-    public enum SandPlacement { Random, Side, Corner, Center }
-    public enum ShapeStyle { Natural, Rectangle }
-
     [System.Serializable]
     public class WeightedSprite
     {
@@ -56,99 +38,99 @@ public class Ground_Generator_Zone : MonoBehaviour
 
     private const string RootName = "Ground_Generated";
     private const string OverlayName = "Ground_WaterOverlay";
+    private const int CleanIter = 3;
+
+    private const byte KWater = 0, KSand = 1, KGrass = 2, KPath = 3;
+
+    // ===================== INSPECTOR =====================
 
     [Header("Sprite Sheet (PNG induk, di-slice 3 x 3)")]
-    [Tooltip("Rumput sheet 1.")]
     public Texture2D sheetGrass;
-    [Tooltip("Rumput sheet 2 (opsional): PNG rumput kedua. Variasinya digabung dengan sheet 1.")]
+    [Tooltip("Rumput sheet 2 (opsional). Variasinya digabung dengan sheet 1.")]
     public Texture2D sheetGrass2;
     public Texture2D sheetSand;
     public Texture2D sheetTransition;
+    [Tooltip("Opsional: tile untuk jalan penghubung antar pulau (di-slice). Kosong = jalan memakai tile pasir.")]
+    public Texture2D sheetPath;
 
     [Header("Variasi (terisi otomatis dari sheet)")]
     public List<WeightedSprite> grass = new List<WeightedSprite>();
     public List<WeightedSprite> sand = new List<WeightedSprite>();
+    public List<WeightedSprite> pathTiles = new List<WeightedSprite>();
 
     [Tooltip("9 tile peralihan. Urutan: 0 kiri-atas, 1 atas, 2 kanan-atas, 3 kiri, 4 tengah (tidak dipakai), " +
              "5 kanan, 6 kiri-bawah, 7 bawah, 8 kanan-bawah. Tile 'atas' = rumput di atas, pasir di bawah.")]
     public Sprite[] transition = new Sprite[9];
 
-    [Header("Area Map")]
-    [Min(5)] public int gridWidth = 30;
-    [Min(5)] public int gridHeight = 20;
-    public bool centerOnThis = true;
+    [Header("Infinite Streaming")]
+    [Tooltip("Ukuran satu chunk (sel). Makin kecil makin ringan per chunk, tapi makin banyak chunk.")]
+    [Range(8, 32)] public int chunkSize = 16;
+    [Tooltip("Jumlah chunk yang dimuat di sekitar target ke segala arah. 3 = area 7 x 7 chunk.")]
+    [Range(1, 8)] public int loadRadius = 3;
+    [Tooltip("Maksimal chunk yang dibuat per frame (supaya tidak patah-patah saat berjalan).")]
+    [Range(1, 8)] public int maxChunksPerFrame = 2;
+    [Tooltip("Target yang diikuti (biasanya player). Kosong = dicari otomatis (Player_Movement), lalu Camera.main.")]
+    public Transform followTarget;
+    [Tooltip("Pindahkan generator ke posisi player saat generate, jadi pulau awal selalu tepat di bawah player.")]
+    public bool alignOriginToPlayer = true;
 
-    [Header("Area Pasir / Zona Pantai")]
-    [Tooltip("Posisi zona pasir (atau zona laut kalau air aktif). Kalau air aktif, Center otomatis dipakai sebagai Side karena laut harus di ujung map.")]
-    public SandPlacement placement = SandPlacement.Random;
-    [Tooltip("Ukuran minimal area pasir sebagai bagian dari ukuran map (0.3 = 30%). Tidak dipakai kalau air aktif (pakai Min Water Zone Fraction).")]
-    [Range(0.1f, 0.9f)] public float minSizeFraction = 0.3f;
-    [Tooltip("Ukuran maksimal area pasir sebagai bagian dari ukuran map. Tidak dipakai kalau air aktif.")]
-    [Range(0.1f, 0.9f)] public float maxSizeFraction = 0.6f;
+    [Header("Pulau")]
+    [Tooltip("Jarak antar pusat pulau (sel). Makin besar makin panjang jalan penghubung. Dibulatkan ke genap.")]
+    [Range(20, 80)] public int regionSize = 36;
+    [Tooltip("Radius minimal pulau (sel). 5-6 = pulau kecil.")]
+    [Range(3f, 20f)] public float minIslandRadius = 6f;
+    [Tooltip("Radius maksimal pulau (sel). 9-12 = pulau medium. Otomatis dibatasi supaya pulau tidak saling menempel (naikkan Region Size kalau mau lebih besar).")]
+    [Range(3f, 20f)] public float maxIslandRadius = 9f;
+    [Tooltip("Seberapa bergelombang tepi pulau. 0 = bulat halus.")]
+    [Range(0f, 0.5f)] public float edgeRoughness = 0.2f;
+    [Tooltip("Pulau dibuat lonjong secara acak. 0 = bulat, makin besar makin lonjong.")]
+    [Range(0f, 0.3f)] public float maxStretch = 0.2f;
+    [Tooltip("Pusat pulau digeser acak dari grid region (bagian dari Region Size).")]
+    [Range(0f, 0.2f)] public float centerJitter = 0.1f;
 
-    [Header("Bentuk Area Pasir / Laut")]
-    [Tooltip("Natural = bentuk organik (miring/melengkung/bergelombang). Rectangle = persegi panjang.")]
-    public ShapeStyle shape = ShapeStyle.Natural;
-    [Tooltip("Seberapa bergelombang tepi. 0 = halus, makin besar makin tidak beraturan.")]
-    [Range(0f, 0.6f)] public float edgeRoughness = 0.25f;
-    [Tooltip("Kemiringan acak maksimal (derajat). Tiap generate dipilih acak antara -nilai dan +nilai, jadi kadang lurus kadang miring.")]
-    [Range(0f, 45f)] public float maxTiltDegrees = 30f;
-    [Tooltip("0 = cenderung bulat/oval, 1 = cenderung kotak dengan sisi lurus. Nilai acak antara 0 dan angka ini dipakai tiap generate.")]
-    [Range(0f, 1f)] public float squareness = 0.5f;
+    [Header("Pantai Pasir")]
+    [Tooltip("Lebar minimal pantai pasir antara rumput dan air (sel). Minimal 3 supaya rumput tidak menyentuh air.")]
+    [Range(2, 6)] public int sandMargin = 3;
+    [Tooltip("Tambahan lebar pantai acak (sel).")]
+    [Range(0f, 3f)] public float beachVariation = 1.5f;
 
-    [Header("Zona Air (laut + pantai)")]
-    [Tooltip("Aktifkan laut besar di satu sisi atau pojok map. Pasir menjadi pantai yang mengelilingi laut di sisi daratan.")]
+    [Header("Jalan Penghubung")]
+    [Tooltip("Lebar jalan (sel). Minimal 2 supaya tidak tertutup air akibat gradien pantai.")]
+    [Range(2f, 5f)] public float pathWidth = 2f;
+    [Tooltip("Seberapa melengkung jalan (bagian dari panjang jalan). 0 = lurus.")]
+    [Range(0f, 0.4f)] public float pathWiggle = 0.15f;
+    [Tooltip("Peluang jalan ekstra (percabangan/loop) selain jalan wajib yang menjamin semua pulau terhubung.")]
+    [Range(0f, 1f)] public float extraConnectionChance = 0.35f;
+
+    [Header("Air")]
     public bool enableWater = true;
     [Tooltip("Gambar air utuh (single image, tidak perlu di-slice). Contoh: 1536 x 1356 px.")]
     public Texture2D sheetWater;
     [Tooltip("Pixel per unit gambar air. 256 = satu sel 1 unit memakai potongan 256 x 256 px.")]
     public float waterPixelsPerUnit = 256f;
-    [Tooltip("Ukuran minimal zona laut + pantai sebagai bagian dari ukuran map. Makin besar, makin banyak air.")]
-    [Range(0.2f, 0.95f)] public float minWaterZoneFraction = 0.45f;
-    [Tooltip("Ukuran maksimal zona laut + pantai sebagai bagian dari ukuran map.")]
-    [Range(0.2f, 0.95f)] public float maxWaterZoneFraction = 0.7f;
-    [Tooltip("Lebar minimal pantai pasir antara rumput dan air (dalam sel). 3 = 1 tile peralihan + 2 sel pasir biasa. Air tidak akan pernah menyentuh rumput.")]
-    [Range(1, 6)] public int sandMargin = 3;
-    [Tooltip("Tambahan lebar pantai secara acak (dalam sel), supaya pantai tidak seragam. 0 = lebar pantai selalu sama.")]
-    [Range(0f, 6f)] public float beachVariation = 2f;
-    [Tooltip("Kalau zona air lebih besar dari gambar (6 x 5 sel), gambar diulang dengan dicerminkan supaya sambungannya mulus. Matikan kalau gambar air memang tileable.")]
+    [Tooltip("Gambar air diulang dengan dicerminkan supaya sambungannya mulus. Matikan kalau gambar air memang tileable.")]
     public bool mirrorWaterRepeat = true;
 
-    [Header("Area Aman Player (tanpa air saat mulai)")]
-    [Tooltip("Air tidak dibuat di dekat player. Bentuk laut diundi ulang sampai air jauh dari posisi player saat generate.")]
-    public bool keepWaterAwayFromPlayer = true;
-    [Tooltip("Transform player. Kosong = dicari otomatis (komponen Player_Movement di scene).")]
-    public Transform playerTransform;
-    [Tooltip("Jarak aman dari player ke air (dalam sel). Sudah ditambah otomatis dengan lebar gradien pantai.")]
-    [Range(0f, 12f)] public float playerSafeRadius = 3f;
-
     [Header("Gradien Pantai (pasir <-> air, halus seperti blur)")]
-    [Tooltip("Air memudar halus ke pasir. Garis pantai dibulatkan otomatis (tidak bertangga per tile).")]
     public bool enableShoreBlend = true;
-    [Tooltip("Lebar area pudar dari pasir penuh sampai air penuh (dalam sel). Makin besar makin lembut/blur. Disarankan lebih kecil dari Sand Margin.")]
-    [Range(0.4f, 4f)] public float shoreFadeWidth = 2f;
-    [Tooltip("Bentuk kurva pudar. 1 = normal. Di atas 1 = air lebih transparan (pasir lebih dominan). Di bawah 1 = air lebih dominan.")]
+    [Tooltip("Lebar area pudar dari pasir penuh sampai air penuh (sel). Disarankan lebih kecil dari Sand Margin.")]
+    [Range(0.4f, 4f)] public float shoreFadeWidth = 1.5f;
+    [Tooltip("1 = normal. Di atas 1 = air lebih transparan. Di bawah 1 = air lebih dominan.")]
     [Range(0.5f, 2f)] public float shoreFadeCurve = 1f;
-    [Tooltip("Resolusi field halus per sel. Makin besar makin halus tapi makin berat saat generate (map besar: pakai 4-8).")]
+    [Tooltip("Resolusi field halus per sel. Makin besar makin halus tapi makin berat.")]
     [Range(4, 16)] public int shoreFieldResolution = 8;
+    [Tooltip("Resolusi maksimal (piksel) texture air di sel pantai. Hemat memori untuk map infinite. 0 = pakai resolusi asli.")]
+    [Range(0, 256)] public int shoreBakeResolution = 128;
 
     [Header("Efek Gelombang Air (subtle)")]
-    [Tooltip("Aktifkan animasi gelombang pada air. Butuh Wave Shader (Ground_WaterWave.shader).")]
     public bool enableWaves = true;
-    [Tooltip("Shader Ground/WaterWave. Terisi otomatis di Editor kalau file Ground_WaterWave.shader ada di project. " +
-             "Assign manual supaya pasti ikut di build.")]
+    [Tooltip("Shader Ground/WaterWave. Terisi otomatis di Editor kalau Ground_WaterWave.shader ada di project.")]
     public Shader waveShader;
-    [Tooltip("Kekuatan riak (dalam satuan sel). 0.015 = sangat halus. Naikkan pelan-pelan kalau mau lebih terlihat.")]
     [Range(0f, 0.06f)] public float waveAmplitude = 0.015f;
-    [Tooltip("Kerapatan gelombang (jumlah gelombang per sel). Kecil = gelombang lebar dan tenang.")]
     [Range(0.3f, 4f)] public float waveFrequency = 1.2f;
-    [Tooltip("Kecepatan animasi. 0 = diam.")]
     [Range(0f, 3f)] public float waveSpeed = 0.5f;
-    [Tooltip("Kilau putih lembut yang bergerak di permukaan air. 0 = mati.")]
     [Range(0f, 0.3f)] public float shimmerStrength = 0.08f;
-    [Tooltip("Seberapa jauh garis pantai maju-mundur (hanya di area gradien pantai). 0 = diam.")]
     [Range(0f, 0.4f)] public float shoreWaveAmount = 0.12f;
-    [Tooltip("Lebar area di dekat batas sel (satuan sel) di mana riak diredam ke 0, supaya sambungan antar tile tidak terlihat.")]
     [Range(0.02f, 0.4f)] public float waveEdgeFade = 0.12f;
 
     [Header("Random")]
@@ -156,71 +138,61 @@ public class Ground_Generator_Zone : MonoBehaviour
     public bool randomSeedEachPlay = true;
     [Tooltip("Balik tile rumput/pasir secara acak. Tile peralihan tidak pernah dibalik.")]
     public bool randomFlip = false;
-    [Tooltip("Usahakan tile rumput/pasir yang sama persis tidak bersebelahan (kiri/atas).")]
-    public bool avoidAdjacentRepeat = true;
 
     [Header("Peralihan Seamless")]
-    [Tooltip("Kenali otomatis posisi tiap tile peralihan dari isi gambarnya (tepi mana yang rumput), jadi urutan slice yang beda tidak masalah.")]
     public bool autoDetectTransition = true;
-    [Tooltip("Buat tile sudut dalam otomatis dari tile peralihan, supaya tepi yang cekung/bertangga tidak terpotong lurus.")]
     public bool synthesizeInnerCorners = true;
 
     [Header("Output")]
-    public OutputMode mode = OutputMode.Tilemap;
-    [Tooltip("Opsional (mode Tilemap): pakai Tilemap milik sendiri. Kosong = dibuat otomatis.")]
-    public Tilemap tilemap;
-    public bool saveInScene = false;
     public string sortingLayerName = "Default";
     public int sortingOrder = -100;
     public bool generateOnStart = true;
 
-    // ===== Info hasil generate =====
+    // ===================== INFO / API =====================
 
     public bool HasGenerated { get; private set; }
 
-    /// <summary>Persegi world yang ditutupi tanah.</summary>
+    /// <summary>Persegi world dari semua chunk yang sedang dimuat (berubah saat player berjalan).</summary>
     public Rect GroundWorldRect { get; private set; }
 
-    /// <summary>Kotak pembatas zona pasir + air (seluruh zona non-rumput) dalam koordinat sel (0,0 = kiri-bawah map). Valid kalau HasGenerated.</summary>
-    public RectInt SandCells { get; private set; }
+    /// <summary>Selalu true: map ini tidak punya batas.</summary>
+    public bool IsInfinite { get { return true; } }
 
-    /// <summary>Kotak pembatas zona air dalam koordinat sel. Ukuran 0 kalau tidak ada air.</summary>
-    public RectInt WaterCells { get; private set; }
+    public bool HasWater { get { return WaterActive; } }
 
-    /// <summary>True kalau generate terakhir menghasilkan zona air.</summary>
-    public bool HasWater { get { return waterMask != null; } }
-
-    /// <summary>Jumlah sel pasir yang diberi gradien ke air pada generate terakhir.</summary>
+    /// <summary>Jumlah sel pantai bergradien di chunk yang sedang dimuat.</summary>
     public int ShoreCellCount { get; private set; }
 
+    /// <summary>Dipanggil sekali setelah generate awal selesai.</summary>
     public event System.Action Generated;
 
-    private readonly List<Tile> createdTiles = new List<Tile>();
+    /// <summary>Dipanggil tiap kali ada chunk yang dimuat/dibuang.</summary>
+    public event System.Action ChunksChanged;
 
-    // Peran tile peralihan (hasil deteksi) + piksel untuk membuat sudut dalam
-    private readonly Sprite[] roleSprite = new Sprite[9];
-    private readonly Color32[][] rolePx = new Color32[9][];
-    private Color32[] sandBasePx;
-    private int texW, texH;
-    private float ppu;
-    private bool useSynth;
-    private readonly Dictionary<int, Sprite> composites = new Dictionary<int, Sprite>();
-    private readonly List<Object> createdAssets = new List<Object>();
+    // ===================== STATE =====================
 
-    private bool[] sandMask;   // seluruh zona non-rumput (pasir + air)
-    private bool[] waterMask;  // hanya air
-    private int maskW, maskH;
+    private class Chunk
+    {
+        public int cx, cy, size;
+        public int fieldX0, fieldY0, fieldW, S;
+        public float[] field;
+        public int shoreCells;
+        public readonly List<Object> assets = new List<Object>();
+        public readonly List<Vector3Int> flipGround = new List<Vector3Int>();
+        public readonly List<Vector3Int> flipWater = new List<Vector3Int>();
+    }
 
-    // Field air halus (hasil blur) dari generate terakhir, dipakai juga untuk deteksi garis pantai
-    private float[] shoreField;
-    private int shoreFieldS;
+    private class Island
+    {
+        public float cx, cy, ax, ay, cos, sin, minAxis, reach, ox, oy;
+    }
 
-    // Potongan gambar air (dibuat saat runtime dari satu texture)
-    private Sprite[] waterSubs;
-    private int waterCols, waterRows;
-    private int waterOffX, waterOffY;
+    private class PathEdge
+    {
+        public bool exists;
+        public Vector2 a, m, b;
+    }
 
-    // Gradien pantai
     private class ShoreSource
     {
         public Color32[] px;
@@ -228,65 +200,61 @@ public class Ground_Generator_Zone : MonoBehaviour
         public float ppu;
         public FilterMode filter;
     }
-    private readonly Dictionary<Sprite, ShoreSource> shoreSources = new Dictionary<Sprite, ShoreSource>();
-    private GameObject overlayGO; // layer air (tilemap terpisah di atas tanah, hanya dipakai mode Tilemap)
-    private Material waveMaterial;   // material shader gelombang (null = air tanpa animasi)
 
-    private bool WaterActive { get { return enableWater && sheetWater != null; } }
+    private readonly Dictionary<long, Chunk> chunks = new Dictionary<long, Chunk>();
+    private readonly Dictionary<long, Island> islands = new Dictionary<long, Island>();
+    private readonly Dictionary<long, PathEdge> edges = new Dictionary<long, PathEdge>();
+    private readonly Dictionary<Sprite, Tile> sharedTiles = new Dictionary<Sprite, Tile>();
+    private readonly Dictionary<Sprite, ShoreSource> shoreSources = new Dictionary<Sprite, ShoreSource>();
+    private readonly List<Object> createdAssets = new List<Object>();
+    private readonly List<Vector2Int> missing = new List<Vector2Int>();
+    private readonly List<long> toRemove = new List<long>();
+
+    private GameObject rootGO;
+    private Transform rootT;
+    private Grid gridComp;
+    private Tilemap groundTm, waterTm;
+    private Vector2 tileSize = Vector2.one;
+    private Material waveMaterial;
+
+    private Transform followT;
+    private float nextFindTime;
+    private Vector2Int lastCenter = new Vector2Int(int.MinValue, int.MinValue);
+    private bool streamDirty;
+
+    // Variasi yang valid (dihitung saat generate)
+    private WeightedSprite[] validGrass, validSand, validPath;
+    private float totalGrass, totalSand, totalPath;
+
+    // Peran tile peralihan
+    private readonly Sprite[] roleSprite = new Sprite[9];
+    private readonly Color32[][] rolePx = new Color32[9][];
+    private Color32[] sandBasePx;
+    private int texW, texH;
+    private float ppu;
+    private bool useSynth;
+    private readonly Dictionary<int, Sprite> composites = new Dictionary<int, Sprite>();
+
+    // Potongan air
+    private Sprite[] waterSubs;
+    private int waterCols, waterRows, waterOffX, waterOffY;
+    private bool waterReady;
+
+    private bool WaterActive { get { return enableWater && waterReady; } }
 
     private bool ShoreBlendActive
     {
         get
         {
             return enableShoreBlend &&
-                   SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null &&
-                   !(mode == OutputMode.GameObjects && saveInScene);
+                   SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null;
         }
     }
 
-    /// <summary>True kalau sel (x, y) adalah pasir (air tidak dihitung). (0,0) = kiri-bawah map. Valid setelah generate.</summary>
-    public bool IsSandCell(int x, int y)
-    {
-        if (sandMask == null || x < 0 || y < 0 || x >= maskW || y >= maskH) return false;
-        int i = x + y * maskW;
-        return sandMask[i] && !(waterMask != null && waterMask[i]);
-    }
+    private int RegionSize { get { return Mathf.Max(16, (regionSize / 2) * 2); } }
+    private int Pad { get { return Mathf.Max(CleanIter + 1, Mathf.CeilToInt(shoreFadeWidth) + 2); } }
 
-    /// <summary>True kalau sel (x, y) adalah air. (0,0) = kiri-bawah map. Valid setelah generate.</summary>
-    public bool IsWaterCell(int x, int y)
-    {
-        if (waterMask == null || x < 0 || y < 0 || x >= maskW || y >= maskH) return false;
-        return waterMask[x + y * maskW];
-    }
-
-    /// <summary>
-    /// Alpha air (0 = pasir, 1 = air penuh) di titik (cx, cy) dalam satuan sel, kontinu (0,0 = pojok kiri-bawah map).
-    /// Nilainya sama persis dengan alpha air yang digambar (gradien pantai), jadi alpha 0.5 = garis pantai yang terlihat.
-    /// Kalau gradien pantai mati, nilainya 0 atau 1 sesuai sel air. 0 di luar map atau kalau tidak ada air.
-    /// </summary>
-    public float WaterAlphaAtCell(float cx, float cy)
-    {
-        if (waterMask == null || cx < 0f || cy < 0f || cx >= maskW || cy >= maskH) return 0f;
-
-        if (shoreField == null)
-            return waterMask[Mathf.FloorToInt(cx) + Mathf.FloorToInt(cy) * maskW] ? 1f : 0f;
-
-        int S = shoreFieldS;
-        int fw = maskW * S, fh = maskH * S;
-
-        float fx = cx * S - 0.5f;
-        float fy = cy * S - 0.5f;
-        int x0 = Mathf.FloorToInt(fx), y0 = Mathf.FloorToInt(fy);
-        float tx = fx - x0, ty = fy - y0;
-
-        int x0c = Mathf.Clamp(x0, 0, fw - 1), x1c = Mathf.Clamp(x0 + 1, 0, fw - 1);
-        int row0 = Mathf.Clamp(y0, 0, fh - 1) * fw;
-        int row1 = Mathf.Clamp(y0 + 1, 0, fh - 1) * fw;
-
-        float v0 = Mathf.Lerp(shoreField[row0 + x0c], shoreField[row0 + x1c], tx);
-        float v1 = Mathf.Lerp(shoreField[row1 + x0c], shoreField[row1 + x1c], tx);
-        return ShoreAlpha(Mathf.Lerp(v0, v1, ty));
-    }
+    // ===================== UNITY =====================
 
     private void Start()
     {
@@ -295,13 +263,93 @@ public class Ground_Generator_Zone : MonoBehaviour
         Generate();
     }
 
+    private void Update()
+    {
+        if (!HasGenerated) return;
+        ResolveTarget();
+        UpdateStreaming(false);
+    }
+
     private void OnDestroy()
     {
-        foreach (Tile t in createdTiles) if (t != null) Destroy(t);
-        createdTiles.Clear();
-        ClearComposites();
-        if (overlayGO != null) Destroy(overlayGO);
-        overlayGO = null;
+        Clear();
+    }
+
+    // ===================== PUBLIC API =====================
+
+    /// <summary>Posisi world -> koordinat sel kontinu (sel (0,0) mulai di posisi generator).</summary>
+    public Vector2 WorldToCell(Vector2 world)
+    {
+        Transform t = rootT != null ? rootT : transform;
+        Vector3 local = t.InverseTransformPoint(new Vector3(world.x, world.y, t.position.z));
+        return new Vector2(local.x / tileSize.x, local.y / tileSize.y);
+    }
+
+    /// <summary>True kalau sel (x, y) adalah air.</summary>
+    public bool IsWaterCell(int x, int y)
+    {
+        if (!HasGenerated || !WaterActive) return false;
+        return Classify(x, y) == KWater;
+    }
+
+    /// <summary>True kalau sel (x, y) adalah pasir atau jalan (bukan rumput, bukan air).</summary>
+    public bool IsSandCell(int x, int y)
+    {
+        if (!HasGenerated) return false;
+        byte k = Classify(x, y);
+        return k == KSand || k == KPath;
+    }
+
+    public bool IsWaterAtWorld(Vector2 world)
+    {
+        Vector2 c = WorldToCell(world);
+        return IsWaterCell(Mathf.FloorToInt(c.x), Mathf.FloorToInt(c.y));
+    }
+
+    /// <summary>
+    /// Alpha air (0 = darat, 1 = air penuh) di titik world. Sama persis dengan yang digambar (gradien pantai),
+    /// jadi alpha 0.5 = garis pantai yang terlihat. Pakai ini di Map_Bounds.
+    /// </summary>
+    public float WaterAlphaAtWorld(Vector2 world)
+    {
+        Vector2 c = WorldToCell(world);
+        return WaterAlphaAtCell(c.x, c.y);
+    }
+
+    /// <summary>Alpha air di titik (gx, gy) dalam satuan sel (kontinu, boleh negatif).</summary>
+    public float WaterAlphaAtCell(float gx, float gy)
+    {
+        if (!HasGenerated || !WaterActive) return 0f;
+
+        int ix = Mathf.FloorToInt(gx), iy = Mathf.FloorToInt(gy);
+        int ccx = FloorDiv(ix, chunkSize), ccy = FloorDiv(iy, chunkSize);
+
+        if (chunks.TryGetValue(Key(ccx, ccy), out Chunk ch) && ch.field != null)
+        {
+            int S = ch.S;
+            int fw = ch.fieldW * S, fh = fw;
+
+            float fx = (gx - ch.fieldX0) * S - 0.5f;
+            float fy = (gy - ch.fieldY0) * S - 0.5f;
+            int x0 = Mathf.FloorToInt(fx), y0 = Mathf.FloorToInt(fy);
+            float tx = fx - x0, ty = fy - y0;
+
+            int x0c = Mathf.Clamp(x0, 0, fw - 1), x1c = Mathf.Clamp(x0 + 1, 0, fw - 1);
+            int row0 = Mathf.Clamp(y0, 0, fh - 1) * fw;
+            int row1 = Mathf.Clamp(y0 + 1, 0, fh - 1) * fw;
+
+            float v0 = Mathf.Lerp(ch.field[row0 + x0c], ch.field[row0 + x1c], tx);
+            float v1 = Mathf.Lerp(ch.field[row1 + x0c], ch.field[row1 + x1c], tx);
+            return ShoreAlpha(Mathf.Lerp(v0, v1, ty));
+        }
+
+        return Classify(ix, iy) == KWater ? 1f : 0f;
+    }
+
+    public void Regenerate(int newSeed)
+    {
+        seed = newSeed;
+        Generate();
     }
 
     // ===================== GENERATE =====================
@@ -313,173 +361,33 @@ public class Ground_Generator_Zone : MonoBehaviour
 
         Clear();
 
-        int w = Mathf.Max(5, gridWidth);
-        int h = Mathf.Max(5, gridHeight);
-        System.Random rng = new System.Random(seed);
+        if (alignOriginToPlayer)
+        {
+            Transform p = FindPlayer();
+            if (p != null) transform.position = new Vector3(p.position.x, p.position.y, transform.position.z);
+        }
 
         PrepareTransition();
+        PrepareLists();
 
-        Vector2 tileSize = grass.First(v => v.sprite != null).sprite.bounds.size;
+        tileSize = grass.First(v => v != null && v.sprite != null).sprite.bounds.size;
 
-        if (WaterActive && placement == SandPlacement.Center)
-            Debug.Log("[Ground_Generator_Zone] Zona air aktif, jadi laut tidak bisa di tengah map (harus di ujung map). Placement Center dipakai sebagai Side.", this);
+        waterReady = enableWater && sheetWater != null && PrepareWater(tileSize);
 
-        // Posisi player (dalam sel) supaya air tidak dibuat di dekatnya
-        Vector2 spawn = Vector2.zero;
-        bool hasSpawn = WaterActive && keepWaterAwayFromPlayer && TryGetPlayerCell(w, h, out spawn);
-        float safeRadius = playerSafeRadius + (enableShoreBlend ? shoreFadeWidth * 0.5f : 0f);
+        CreateRoot();
+        PrepareWaveMaterial();
+        if (waterTm != null && waveMaterial != null)
+            waterTm.GetComponent<TilemapRenderer>().sharedMaterial = waveMaterial;
 
-        // Bentuk zona (pasir + air) lalu air di dalamnya. Kalau air kurang besar atau terlalu dekat player, bentuk diundi ulang.
-        bool[] mask = null;
-        bool[] water = null;
-        bool rejectedBySpawn = false;
-        int attempts = WaterActive ? (hasSpawn ? 40 : 10) : 1;
-        for (int a = 0; a < attempts; a++)
-        {
-            mask = shape == ShapeStyle.Rectangle ? RectMask(w, h, rng) : NaturalMask(w, h, rng);
-            if (!WaterActive) break;
-            water = BuildWater(mask, w, h, rng);
-            if (water == null) continue;
+        ResolveTarget();
+        lastCenter = new Vector2Int(int.MinValue, int.MinValue);
+        UpdateStreaming(true);
 
-            if (hasSpawn && WaterNearPoint(water, w, h, spawn, safeRadius))
-            {
-                rejectedBySpawn = true;
-                water = null;
-                continue;
-            }
-            break;
-        }
-
-        if (WaterActive && water == null)
-        {
-            if (rejectedBySpawn)
-                Debug.LogWarning("[Ground_Generator_Zone] Zona air tidak dibuat: semua bentuk laut terlalu dekat dengan player. " +
-                                 "Kecilkan 'Player Safe Radius', perbesar map, atau pindahkan player.", this);
-            else
-                Debug.LogWarning("[Ground_Generator_Zone] Zona air tidak dibuat: zona terlalu kecil atau tidak menempel ke tepi map. " +
-                                 "Naikkan 'Min Water Zone Fraction', kecilkan 'Sand Margin', atau perbesar map.", this);
-        }
-
-        if (water != null && !PrepareWater(tileSize)) water = null;
-
-        sandMask = mask;
-        waterMask = water;
-        maskW = w;
-        maskH = h;
-        SandCells = BoundsOf(mask, w, h);
-        WaterCells = water != null ? BoundsOf(water, w, h) : new RectInt(0, 0, 0, 0);
-        RectInt zone = SandCells;
-
-        int missedNotches = 0;
-        Sprite[] sprites = new Sprite[w * h];
-        int[] flip = new int[w * h]; // bit0 = flipX, bit1 = flipY
-
-        for (int y = 0; y < h; y++)
-        {
-            for (int x = 0; x < w; x++)
-            {
-                int i = x + y * w;
-
-                if (water != null && water[i]) continue; // diisi di ApplyWater
-
-                if (!mask[i])
-                {
-                    PickVariant(grass, sprites, flip, i, w, rng);
-                    continue;
-                }
-
-                // Sel pasir: lihat tetangga rumput (di luar map dianggap sama dengan sel tepi, jadi tidak ada peralihan di tepi map)
-                // Sel air termasuk "bukan rumput", jadi tidak memicu tile peralihan.
-                bool gl = !At(mask, w, h, x - 1, y);
-                bool gr = !At(mask, w, h, x + 1, y);
-                bool gt = !At(mask, w, h, x, y + 1);
-                bool gb = !At(mask, w, h, x, y - 1);
-
-                int col = (gl && !gr) ? 0 : (gr && !gl) ? 2 : 1;
-                int row = (gt && !gb) ? 0 : (gb && !gt) ? 2 : 1; // baris 0 = atas
-
-                // Sudut dalam: rumput hanya di diagonal, kedua tetangga sampingnya pasir
-                int notch = 0;
-                if (!gl && !gt && !At(mask, w, h, x - 1, y + 1)) notch |= 1;
-                if (!gr && !gt && !At(mask, w, h, x + 1, y + 1)) notch |= 2;
-                if (!gl && !gb && !At(mask, w, h, x - 1, y - 1)) notch |= 4;
-                if (!gr && !gb && !At(mask, w, h, x + 1, y - 1)) notch |= 8;
-
-                bool plain = col == 1 && row == 1;
-
-                if (notch != 0 && useSynth)
-                {
-                    sprites[i] = GetComposite(plain ? 9 : row * 3 + col, notch);
-                    flip[i] = 0; // tile sudut dalam tidak boleh dibalik
-                }
-                else
-                {
-                    if (notch != 0) missedNotches++;
-                    if (plain) PickVariant(sand, sprites, flip, i, w, rng);
-                    else sprites[i] = roleSprite[row * 3 + col];
-                }
-            }
-        }
-
-        // Air + gradien pantai (layer air transparan di atas pasir, tepinya memudar halus)
-        Sprite[] over = null;
-        int[] overFlip = null;
-        ShoreCellCount = 0;
-
-        if (water != null)
-        {
-            ApplyWater(water, sprites, flip, w, h, rng);
-            if (ShoreBlendActive)
-            {
-                if (shoreFadeWidth > sandMargin)
-                    Debug.LogWarning("[Ground_Generator_Zone] 'Shore Fade Width' lebih besar dari 'Sand Margin', gradien bisa mengenai rumput. Kecilkan fade atau naikkan Sand Margin.", this);
-                ShoreCellCount = BuildShore(water, mask, sprites, flip, w, h, rng, out over, out overFlip);
-            }
-        }
-
-        // Pindahkan sel air biasa (air dalam) ke layer air, supaya seluruh air memakai satu layer/material
-        // dan rumput + pasir tidak ikut bergelombang. Sel pantai sudah ada di layer ini dari BuildShore.
-        if (water != null)
-        {
-            if (over == null)
-            {
-                over = new Sprite[w * h];
-                overFlip = new int[w * h];
-            }
-            for (int i = 0; i < over.Length; i++)
-            {
-                if (!water[i] || over[i] != null) continue;
-                over[i] = sprites[i];
-                overFlip[i] = flip[i];
-                sprites[i] = null;
-                flip[i] = 0;
-            }
-        }
-
-        if (missedNotches > 0)
-            Debug.LogWarning($"[Ground_Generator_Zone] {missedNotches} sudut dalam memakai tile pasir biasa, jadi ada potongan lurus. " +
-                             "Aktifkan 'Synthesize Inner Corners' (dan pastikan ukuran sprite pasir = ukuran tile peralihan).", this);
-
-        bool hasRect = TryGetPlannedRect(out Rect planned);
-        PrepareWaveMaterial(planned, w, h, water != null && hasRect);
-
-        if (mode == OutputMode.Tilemap) GenerateTilemap(sprites, flip, over, overFlip, w, h, tileSize);
-        else GenerateObjects(sprites, flip, over, overFlip, w, h, tileSize);
-
-        if (hasRect) GroundWorldRect = planned;
         HasGenerated = true;
 
-        string waterInfo = water != null
-            ? $" Air di sel x{WaterCells.xMin}-{WaterCells.xMax - 1}, y{WaterCells.yMin}-{WaterCells.yMax - 1}. Sel pantai bergradien: {ShoreCellCount}."
-            : " Tanpa air.";
-        Debug.Log($"[Ground_Generator_Zone] Selesai. Zona pasir/air di sel x{zone.xMin}-{zone.xMax - 1}, y{zone.yMin}-{zone.yMax - 1}.{waterInfo} Seed {seed}.", this);
+        Debug.Log($"[Ground_Generator_Zone] Selesai. Chunk dimuat: {chunks.Count}. Seed {seed}. " +
+                  (WaterActive ? "Air aktif." : "Tanpa air (Sheet Water kosong / Enable Water mati)."), this);
         Generated?.Invoke();
-    }
-
-    public void Regenerate(int newSeed)
-    {
-        seed = newSeed;
-        Generate();
     }
 
     private bool Validate()
@@ -501,479 +409,653 @@ public class Ground_Generator_Zone : MonoBehaviour
         }
         if (enableWater && sheetWater == null)
             Debug.LogWarning("[Ground_Generator_Zone] 'Enable Water' aktif tapi 'Sheet Water' kosong. Map dibuat tanpa air.", this);
+        if (shoreFadeWidth > sandMargin)
+            Debug.LogWarning("[Ground_Generator_Zone] 'Shore Fade Width' lebih besar dari 'Sand Margin', gradien bisa mengenai rumput.", this);
 
         return true;
     }
 
-    // ---------- Area aman player ----------
-
-    /// <summary>
-    /// Posisi player dalam satuan sel (kontinu, 0,0 = pojok kiri-bawah map). False kalau player tidak ketemu
-    /// atau jauh di luar map (lebih dari radius aman dari tepi).
-    /// </summary>
-    private bool TryGetPlayerCell(int w, int h, out Vector2 cell)
+    private void PrepareLists()
     {
-        cell = Vector2.zero;
+        validGrass = grass.Where(v => v != null && v.sprite != null).ToArray();
+        validSand = sand.Where(v => v != null && v.sprite != null).ToArray();
+        validPath = sheetPath != null
+            ? pathTiles.Where(v => v != null && v.sprite != null).ToArray()
+            : new WeightedSprite[0];
 
-        Transform p = playerTransform;
-        if (p == null)
-        {
+        totalGrass = validGrass.Sum(v => Mathf.Max(0f, v.percent));
+        totalSand = validSand.Sum(v => Mathf.Max(0f, v.percent));
+        totalPath = validPath.Sum(v => Mathf.Max(0f, v.percent));
+    }
+
+    private void CreateRoot()
+    {
+        rootGO = new GameObject(RootName);
+        rootGO.hideFlags = HideFlags.DontSave;
+        rootT = rootGO.transform;
+        rootT.SetParent(transform, false);
+
+        gridComp = rootGO.AddComponent<Grid>();
+        gridComp.cellSize = new Vector3(tileSize.x, tileSize.y, 0f);
+
+        GameObject g = new GameObject("GroundTilemap");
+        g.hideFlags = HideFlags.DontSave;
+        g.transform.SetParent(rootT, false);
+        groundTm = g.AddComponent<Tilemap>();
+        TilemapRenderer gr = g.AddComponent<TilemapRenderer>();
+        gr.sortingLayerName = sortingLayerName;
+        gr.sortingOrder = sortingOrder;
+
+        GameObject w = new GameObject(OverlayName);
+        w.hideFlags = HideFlags.DontSave;
+        w.transform.SetParent(rootT, false);
+        waterTm = w.AddComponent<Tilemap>();
+        TilemapRenderer wr = w.AddComponent<TilemapRenderer>();
+        wr.sortingLayerName = sortingLayerName;
+        wr.sortingOrder = sortingOrder + 1;
+    }
+
+    // ===================== STREAMING =====================
+
+    private Transform FindPlayer()
+    {
+        if (followTarget != null) return followTarget;
 #if UNITY_2023_1_OR_NEWER
-            Player_Movement pm = FindFirstObjectByType<Player_Movement>();
+        Player_Movement pm = FindFirstObjectByType<Player_Movement>();
 #else
-            Player_Movement pm = FindObjectOfType<Player_Movement>();
+        Player_Movement pm = FindObjectOfType<Player_Movement>();
 #endif
-            if (pm != null) p = pm.transform;
-        }
-        if (p == null) return false;
-
-        if (!TryGetPlannedRect(out Rect r)) return false;
-        if (r.width <= 0f || r.height <= 0f) return false;
-
-        float cw = r.width / w;
-        float ch = r.height / h;
-        cell = new Vector2((p.position.x - r.xMin) / cw, (p.position.y - r.yMin) / ch);
-
-        float m = playerSafeRadius + 2f;
-        return cell.x > -m && cell.y > -m && cell.x < w + m && cell.y < h + m;
+        return pm != null ? pm.transform : null;
     }
 
-    /// <summary>True kalau ada sel air yang jaraknya (dari titik tengah sel) kurang dari radius ke titik p (satuan sel).</summary>
-    private static bool WaterNearPoint(bool[] water, int w, int h, Vector2 p, float radius)
+    private void ResolveTarget()
     {
-        float r2 = radius * radius;
-        int x0 = Mathf.Max(0, Mathf.FloorToInt(p.x - radius - 1f));
-        int x1 = Mathf.Min(w - 1, Mathf.CeilToInt(p.x + radius + 1f));
-        int y0 = Mathf.Max(0, Mathf.FloorToInt(p.y - radius - 1f));
-        int y1 = Mathf.Min(h - 1, Mathf.CeilToInt(p.y + radius + 1f));
+        if (followTarget != null) { followT = followTarget; return; }
+        if (followT != null) return;
+        if (Time.unscaledTime < nextFindTime) return;
+        nextFindTime = Time.unscaledTime + 1f;
 
-        for (int y = y0; y <= y1; y++)
+        followT = FindPlayer();
+        if (followT == null && Camera.main != null) followT = Camera.main.transform;
+    }
+
+    private Vector2Int CenterChunk()
+    {
+        Vector3 wp = followT != null ? followT.position : transform.position;
+        Vector3Int cell = gridComp.WorldToCell(wp);
+        return new Vector2Int(FloorDiv(cell.x, chunkSize), FloorDiv(cell.y, chunkSize));
+    }
+
+    private void UpdateStreaming(bool all)
+    {
+        if (gridComp == null) return;
+
+        Vector2Int c = CenterChunk();
+        if (!all && c == lastCenter && !streamDirty) return;
+
+        lastCenter = c;
+        int R = loadRadius;
+
+        // Buang chunk yang jauh
+        toRemove.Clear();
+        foreach (KeyValuePair<long, Chunk> kv in chunks)
         {
-            for (int x = x0; x <= x1; x++)
-            {
-                if (!water[x + y * w]) continue;
-                float dx = x + 0.5f - p.x;
-                float dy = y + 0.5f - p.y;
-                if (dx * dx + dy * dy <= r2) return true;
-            }
+            Chunk ch = kv.Value;
+            if (Mathf.Abs(ch.cx - c.x) > R + 1 || Mathf.Abs(ch.cy - c.y) > R + 1) toRemove.Add(kv.Key);
         }
-        return false;
+        bool changed = toRemove.Count > 0;
+        foreach (long k in toRemove) UnloadChunk(k);
+
+        // Chunk yang belum ada, dari yang terdekat
+        missing.Clear();
+        for (int dy = -R; dy <= R; dy++)
+            for (int dx = -R; dx <= R; dx++)
+                if (!chunks.ContainsKey(Key(c.x + dx, c.y + dy)))
+                    missing.Add(new Vector2Int(c.x + dx, c.y + dy));
+
+        missing.Sort((a, b) =>
+            ((a.x - c.x) * (a.x - c.x) + (a.y - c.y) * (a.y - c.y))
+            .CompareTo((b.x - c.x) * (b.x - c.x) + (b.y - c.y) * (b.y - c.y)));
+
+        int budget = all ? int.MaxValue : Mathf.Max(1, maxChunksPerFrame);
+        int built = 0;
+        for (int k = 0; k < missing.Count && built < budget; k++)
+        {
+            BuildChunk(missing[k].x, missing[k].y);
+            built++;
+        }
+        streamDirty = missing.Count > built;
+
+        if (built > 0 || changed)
+        {
+            UpdateRect();
+            RecountShore();
+            if (!all) ChunksChanged?.Invoke();
+        }
     }
 
-    // ---------- Bentuk zona (mask) ----------
-
-    private static float R(System.Random rng) { return (float)rng.NextDouble(); }
-
-    private static bool At(bool[] m, int w, int h, int x, int y)
+    private void UpdateRect()
     {
-        x = Mathf.Clamp(x, 0, w - 1);
-        y = Mathf.Clamp(y, 0, h - 1);
-        return m[x + y * w];
+        if (chunks.Count == 0 || rootT == null) return;
+
+        int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
+        foreach (Chunk ch in chunks.Values)
+        {
+            if (ch.cx < minX) minX = ch.cx;
+            if (ch.cy < minY) minY = ch.cy;
+            if (ch.cx > maxX) maxX = ch.cx;
+            if (ch.cy > maxY) maxY = ch.cy;
+        }
+
+        int C = chunkSize;
+        Vector3 a = rootT.TransformPoint(new Vector3(minX * C * tileSize.x, minY * C * tileSize.y, 0f));
+        Vector3 b = rootT.TransformPoint(new Vector3((maxX + 1) * C * tileSize.x, (maxY + 1) * C * tileSize.y, 0f));
+        GroundWorldRect = Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
     }
 
-    private static RectInt BoundsOf(bool[] m, int w, int h)
-    {
-        int x0 = w, y0 = h, x1 = -1, y1 = -1;
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++)
-                if (m[x + y * w])
-                {
-                    if (x < x0) x0 = x;
-                    if (x > x1) x1 = x;
-                    if (y < y0) y0 = y;
-                    if (y > y1) y1 = y;
-                }
-        return x1 < 0 ? new RectInt(0, 0, 0, 0) : new RectInt(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
-    }
-
-    private static int CountTrue(bool[] m)
+    private void RecountShore()
     {
         int n = 0;
-        foreach (bool b in m) if (b) n++;
-        return n;
+        foreach (Chunk ch in chunks.Values) n += ch.shoreCells;
+        ShoreCellCount = n;
     }
 
-    /// <summary>Ukuran zona (bagian dari ukuran map): zona laut + pantai kalau air aktif, kalau tidak zona pasir.</summary>
-    private void GetZoneFractions(out float lo, out float hi)
+    private void UnloadChunk(long key)
     {
-        float a = WaterActive ? minWaterZoneFraction : minSizeFraction;
-        float b = WaterActive ? maxWaterZoneFraction : maxSizeFraction;
-        lo = Mathf.Min(a, b);
-        hi = Mathf.Max(a, b);
-    }
+        if (!chunks.TryGetValue(key, out Chunk ch)) return;
 
-    /// <summary>Tentukan Side/Corner/Center. Kalau air aktif, Center tidak boleh (laut harus di ujung map).</summary>
-    private SandPlacement ResolvePlacement(System.Random rng)
-    {
-        SandPlacement p = placement;
-        if (p == SandPlacement.Random)
+        int C = ch.size;
+        BoundsInt b = new BoundsInt(ch.cx * C, ch.cy * C, 0, C, C, 1);
+        if (groundTm != null)
         {
-            int r = rng.Next(3);
-            p = r == 0 ? SandPlacement.Side : r == 1 ? SandPlacement.Corner : SandPlacement.Center;
+            groundTm.SetTilesBlock(b, new TileBase[C * C]);
+            foreach (Vector3Int p in ch.flipGround) groundTm.SetTransformMatrix(p, Matrix4x4.identity);
         }
-        if (WaterActive && p == SandPlacement.Center) p = SandPlacement.Side;
-        return p;
-    }
-
-    private bool[] RectMask(int w, int h, System.Random rng)
-    {
-        RectInt z = PlanSand(w, h, rng);
-        bool[] m = new bool[w * h];
-        for (int y = z.yMin; y < z.yMax; y++)
-            for (int x = z.xMin; x < z.xMax; x++)
-                m[x + y * w] = true;
-        return m;
-    }
-
-    private bool[] NaturalMask(int w, int h, System.Random rng)
-    {
-        int minCells = Mathf.Max(12, w * h / 20);
-
-        for (int attempt = 0; attempt < 12; attempt++)
+        if (waterTm != null)
         {
-            bool[] m = ShapeField(w, h, rng);
-            Refine(m, w, h);
-            if (CountTrue(m) >= minCells && IsValidMask(m, w, h)) return m;
-        }
-        return RectMask(w, h, rng); // cadangan kalau bentuk acak gagal
-    }
-
-    /// <summary>Oval / superellipse yang dimiringkan, tepinya diberi noise, lalu dipotong tepi map.</summary>
-    private bool[] ShapeField(int w, int h, System.Random rng)
-    {
-        GetZoneFractions(out float f0, out float f1);
-        float rx = Mathf.Lerp(f0, f1, R(rng)) * w * 0.5f;
-        float ry = Mathf.Lerp(f0, f1, R(rng)) * h * 0.5f;
-
-        SandPlacement p = ResolvePlacement(rng);
-
-        // Sisi/pojok sebagian terpotong tepi map, jadi dibuat lebih besar
-        if (p != SandPlacement.Center) { rx *= 1.4f; ry *= 1.4f; }
-
-        float cx, cy;
-        switch (p)
-        {
-            case SandPlacement.Corner:
-            {
-                int c = rng.Next(4);
-                float ix = Mathf.Lerp(-0.1f, 0.2f, R(rng)) * rx;
-                float iy = Mathf.Lerp(-0.1f, 0.2f, R(rng)) * ry;
-                cx = (c & 1) == 0 ? ix : w - ix;
-                cy = (c & 2) == 0 ? iy : h - iy;
-                break;
-            }
-            case SandPlacement.Side:
-            {
-                int s = rng.Next(4);
-                float inX = Mathf.Lerp(-0.1f, 0.25f, R(rng)) * rx;
-                float inY = Mathf.Lerp(-0.1f, 0.25f, R(rng)) * ry;
-                float along = Mathf.Lerp(0.25f, 0.75f, R(rng));
-                if (s == 0) { cx = inX; cy = along * h; }
-                else if (s == 1) { cx = w - inX; cy = along * h; }
-                else if (s == 2) { cy = inY; cx = along * w; }
-                else { cy = h - inY; cx = along * w; }
-                break;
-            }
-            default: // Center
-            {
-                float mx = rx * (1f + edgeRoughness) + 1f;
-                float my = ry * (1f + edgeRoughness) + 1f;
-                cx = mx * 2f >= w ? w * 0.5f : Mathf.Lerp(mx, w - mx, R(rng));
-                cy = my * 2f >= h ? h * 0.5f : Mathf.Lerp(my, h - my, R(rng));
-                break;
-            }
+            waterTm.SetTilesBlock(b, new TileBase[C * C]);
+            foreach (Vector3Int p in ch.flipWater) waterTm.SetTransformMatrix(p, Matrix4x4.identity);
         }
 
-        float tilt = (R(rng) * 2f - 1f) * maxTiltDegrees * Mathf.Deg2Rad;
-        float cos = Mathf.Cos(tilt), sin = Mathf.Sin(tilt);
-        float pExp = Mathf.Lerp(2f, 4.5f, squareness * R(rng)); // 2 = oval, makin besar makin kotak
-        float ox = 10f + R(rng) * 100f, oy = 10f + R(rng) * 100f;
-
-        bool[] m = new bool[w * h];
-        for (int y = 0; y < h; y++)
-        {
-            for (int x = 0; x < w; x++)
-            {
-                float dx = x + 0.5f - cx;
-                float dy = y + 0.5f - cy;
-
-                float u = dx * cos + dy * sin;
-                float v = -dx * sin + dy * cos;
-                float nu = u / Mathf.Max(0.5f, rx);
-                float nv = v / Mathf.Max(0.5f, ry);
-
-                float ang = Mathf.Atan2(nv, nu);
-                float ca = Mathf.Cos(ang), sa = Mathf.Sin(ang);
-                float n = Mathf.PerlinNoise(ox + ca * 1.5f, oy + sa * 1.5f) * 0.65f +
-                          Mathf.PerlinNoise(ox * 1.7f + ca * 3.5f, oy * 1.7f + sa * 3.5f) * 0.35f;
-                float limit = 1f + edgeRoughness * (n - 0.5f) * 2f;
-
-                float d = Mathf.Pow(Mathf.Pow(Mathf.Abs(nu), pExp) + Mathf.Pow(Mathf.Abs(nv), pExp), 1f / pExp);
-                m[x + y * w] = d <= limit;
-            }
-        }
-        return m;
+        foreach (Object o in ch.assets) DestroyObj(o);
+        chunks.Remove(key);
     }
 
-    /// <summary>Haluskan tepi, buang bagian terlalu tipis, sisakan satu area saja, tutup lubang.</summary>
-    private static void Refine(bool[] m, int w, int h)
-    {
-        Smooth(m, w, h);
-        Cleanup(m, w, h, 8);
-        KeepLargest(m, w, h);
-        FillHoles(m, w, h);
-        Cleanup(m, w, h, 16);
-        KeepLargest(m, w, h);
-    }
+    // ===================== BUILD CHUNK =====================
 
-    private static void Smooth(bool[] m, int w, int h)
+    private void BuildChunk(int ccx, int ccy)
     {
-        bool[] src = (bool[])m.Clone();
-        for (int y = 0; y < h; y++)
+        int C = chunkSize, P = Pad, W = C + 2 * P;
+        int S = Mathf.Clamp(shoreFieldResolution, 4, 16);
+        int x0 = ccx * C - P, y0 = ccy * C - P;
+
+        // 1) Jenis sel untuk area chunk + tepi (padding), supaya tile di batas chunk sambung mulus
+        byte[] kind = new byte[W * W];
+        for (int j = 0; j < W; j++)
+            for (int i = 0; i < W; i++)
+                kind[i + j * W] = Classify(x0 + i, y0 + j);
+
+        CleanupGrass(kind, W);
+
+        Chunk ch = new Chunk { cx = ccx, cy = ccy, size = C, fieldX0 = x0, fieldY0 = y0, fieldW = W, S = S };
+
+        // 2) Field air halus (blur) untuk gradien pantai
+        float[] field = null;
+        int fw = W * S;
+        if (WaterActive && ShoreBlendActive)
         {
-            for (int x = 0; x < w; x++)
-            {
-                int n = 0;
-                for (int dy = -1; dy <= 1; dy++)
-                    for (int dx = -1; dx <= 1; dx++)
-                        if ((dx != 0 || dy != 0) && At(src, w, h, x + dx, y + dy)) n++;
+            bool[] water = new bool[W * W];
+            for (int i = 0; i < water.Length; i++) water[i] = kind[i] == KWater;
+            field = BuildWaterField(water, W, S);
+            ch.field = field;
+        }
 
-                if (n >= 5) m[x + y * w] = true;
-                else if (n <= 3) m[x + y * w] = false;
+        // 3) Tentukan sprite tanah (ground) dan layer air (over) untuk tiap sel chunk
+        Sprite[] ground = new Sprite[C * C];
+        int[] gFlip = new int[C * C];
+        Sprite[] over = new Sprite[C * C];
+        int[] oFlip = new int[C * C];
+        HashSet<Sprite> baked = new HashSet<Sprite>();
+
+        for (int cj = 0; cj < C; cj++)
+        {
+            for (int ci = 0; ci < C; ci++)
+            {
+                int i = P + ci, j = P + cj;
+                int gx = ccx * C + ci, gy = ccy * C + cj;
+                int idx = ci + cj * C;
+                byte k = kind[i + j * W];
+
+                if (k == KGrass)
+                {
+                    ground[idx] = PickAt(validGrass, totalGrass, gx, gy, 10, out gFlip[idx]);
+                    continue;
+                }
+
+                bool isWater = k == KWater;
+                if (isWater && !WaterActive) continue; // tanpa air: dibiarkan kosong
+
+                float minA, maxA;
+                if (field != null)
+                {
+                    minA = 1f; maxA = 0f;
+                    for (int sy = 0; sy < S; sy++)
+                    {
+                        for (int sx = 0; sx < S; sx++)
+                        {
+                            float a = ShoreAlpha(field[(i * S + sx) + (j * S + sy) * fw]);
+                            if (a < minA) minA = a;
+                            if (a > maxA) maxA = a;
+                        }
+                    }
+                }
+                else
+                {
+                    minA = maxA = isWater ? 1f : 0f;
+                }
+
+                // Darat biasa, jauh dari air
+                if (!isWater && maxA <= 0.004f)
+                {
+                    ground[idx] = LandSprite(kind, W, i, j, gx, gy, out gFlip[idx]);
+                    continue;
+                }
+
+                bool deep = minA >= 0.996f;
+
+                if (!isWater) ground[idx] = LandSprite(kind, W, i, j, gx, gy, out gFlip[idx]);
+                else if (!deep) ground[idx] = PickAt(validSand, totalSand, gx, gy, 20, out gFlip[idx]);
+
+                if (deep)
+                {
+                    over[idx] = WaterSpriteFor(gx, gy, out oFlip[idx]);
+                }
+                else
+                {
+                    Sprite wsp = WaterSpriteFor(gx, gy, out int wf);
+                    Sprite b = BakeWaterShore(wsp, wf, field, fw, fw, i, j, S, ch.assets, gx, gy);
+                    if (b != null)
+                    {
+                        over[idx] = b;
+                        oFlip[idx] = 0;
+                        baked.Add(b);
+                        ch.shoreCells++;
+                    }
+                    else if (isWater)
+                    {
+                        over[idx] = wsp;
+                        oFlip[idx] = wf;
+                    }
+                }
             }
         }
+
+        ApplyLayer(groundTm, ccx * C, ccy * C, ground, gFlip, C, baked, ch.assets, ch.flipGround);
+        ApplyLayer(waterTm, ccx * C, ccy * C, over, oFlip, C, baked, ch.assets, ch.flipWater);
+
+        chunks[Key(ccx, ccy)] = ch;
+    }
+
+    private void ApplyLayer(Tilemap tm, int bx, int by, Sprite[] sprites, int[] flip, int C,
+                            HashSet<Sprite> baked, List<Object> owned, List<Vector3Int> flipped)
+    {
+        TileBase[] block = new TileBase[C * C];
+        for (int i = 0; i < block.Length; i++)
+        {
+            Sprite s = sprites[i];
+            if (s == null) continue;
+
+            if (baked.Contains(s))
+            {
+                Tile t = MakeTile(s);
+                owned.Add(t);
+                block[i] = t;
+            }
+            else
+            {
+                if (!sharedTiles.TryGetValue(s, out Tile t))
+                {
+                    t = MakeTile(s);
+                    sharedTiles[s] = t;
+                }
+                block[i] = t;
+            }
+        }
+
+        tm.SetTilesBlock(new BoundsInt(bx, by, 0, C, C, 1), block);
+
+        for (int i = 0; i < flip.Length; i++)
+        {
+            if (flip[i] == 0 || sprites[i] == null) continue;
+            Vector3Int pos = new Vector3Int(bx + i % C, by + i / C, 0);
+            Vector3 scale = new Vector3((flip[i] & 1) != 0 ? -1f : 1f, (flip[i] & 2) != 0 ? -1f : 1f, 1f);
+            tm.SetTransformMatrix(pos, Matrix4x4.TRS(Vector3.zero, Quaternion.identity, scale));
+            flipped.Add(pos);
+        }
+    }
+
+    private static Tile MakeTile(Sprite s)
+    {
+        Tile t = ScriptableObject.CreateInstance<Tile>();
+        t.sprite = s;
+        t.colliderType = Tile.ColliderType.None;
+        t.hideFlags = HideFlags.DontSave;
+        return t;
+    }
+
+    /// <summary>Sprite tanah untuk sel pasir/jalan, termasuk tile peralihan ke rumput dan sudut dalam.</summary>
+    private Sprite LandSprite(byte[] kind, int W, int i, int j, int gx, int gy, out int f)
+    {
+        f = 0;
+        byte k = kind[i + j * W];
+
+        if (k == KPath && validPath.Length > 0)
+            return PickAt(validPath, totalPath, gx, gy, 30, out f);
+
+        bool gl = kind[(i - 1) + j * W] == KGrass;
+        bool gr = kind[(i + 1) + j * W] == KGrass;
+        bool gt = kind[i + (j + 1) * W] == KGrass;
+        bool gb = kind[i + (j - 1) * W] == KGrass;
+
+        int col = (gl && !gr) ? 0 : (gr && !gl) ? 2 : 1;
+        int row = (gt && !gb) ? 0 : (gb && !gt) ? 2 : 1; // baris 0 = atas
+
+        int notch = 0;
+        if (!gl && !gt && kind[(i - 1) + (j + 1) * W] == KGrass) notch |= 1;
+        if (!gr && !gt && kind[(i + 1) + (j + 1) * W] == KGrass) notch |= 2;
+        if (!gl && !gb && kind[(i - 1) + (j - 1) * W] == KGrass) notch |= 4;
+        if (!gr && !gb && kind[(i + 1) + (j - 1) * W] == KGrass) notch |= 8;
+
+        bool plain = col == 1 && row == 1;
+
+        if (notch != 0 && useSynth) return GetComposite(plain ? 9 : row * 3 + col, notch);
+        if (plain) return PickAt(validSand, totalSand, gx, gy, 20, out f);
+        return roleSprite[row * 3 + col];
+    }
+
+    // ===================== DUNIA (deterministik) =====================
+
+    private static long Key(int x, int y)
+    {
+        unchecked { return ((long)x << 32) | (long)(uint)y; }
+    }
+
+    private static int FloorDiv(int a, int b)
+    {
+        int q = a / b;
+        if ((a % b != 0) && ((a < 0) != (b < 0))) q--;
+        return q;
+    }
+
+    private static int FloorMod(int a, int b)
+    {
+        int m = a % b;
+        return m < 0 ? m + b : m;
+    }
+
+    private uint HashU(int x, int y, int salt)
+    {
+        unchecked
+        {
+            uint h = (uint)seed * 0x9E3779B1u;
+            h ^= (uint)x * 0x85EBCA6Bu; h = (h << 13) | (h >> 19); h *= 0xC2B2AE35u;
+            h ^= (uint)y * 0x27D4EB2Fu; h = (h << 15) | (h >> 17); h *= 0x165667B1u;
+            h ^= (uint)salt * 0x9E3779B9u;
+            h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
+            return h;
+        }
+    }
+
+    private float Hash01(int x, int y, int salt)
+    {
+        return (HashU(x, y, salt) & 0xFFFFFFu) / 16777216f;
+    }
+
+    /// <summary>Value noise halus 0..1, aman untuk koordinat sangat besar (infinite).</summary>
+    private float ValueNoise(float x, float y, int salt)
+    {
+        int x0 = Mathf.FloorToInt(x), y0 = Mathf.FloorToInt(y);
+        float fx = x - x0, fy = y - y0;
+        fx = fx * fx * (3f - 2f * fx);
+        fy = fy * fy * (3f - 2f * fy);
+        float a = Hash01(x0, y0, salt), b = Hash01(x0 + 1, y0, salt);
+        float c = Hash01(x0, y0 + 1, salt), d = Hash01(x0 + 1, y0 + 1, salt);
+        return Mathf.Lerp(Mathf.Lerp(a, b, fx), Mathf.Lerp(c, d, fx), fy);
+    }
+
+    private Island GetIsland(int rx, int ry)
+    {
+        long key = Key(rx, ry);
+        if (islands.TryGetValue(key, out Island isl)) return isl;
+
+        int S = RegionSize;
+        float jr = S * centerJitter;
+        bool origin = rx == 0 && ry == 0;
+
+        isl = new Island();
+        isl.cx = rx * S + (origin ? 0f : (Hash01(rx, ry, 1) * 2f - 1f) * jr);
+        isl.cy = ry * S + (origin ? 0f : (Hash01(rx, ry, 2) * 2f - 1f) * jr);
+
+        float stretchMax = 1f + maxStretch;
+        float allowed = (S * 0.5f - jr - 1f) / ((1f + edgeRoughness) * stretchMax);
+        float lo = Mathf.Min(minIslandRadius, allowed);
+        float hi = Mathf.Min(Mathf.Max(minIslandRadius, maxIslandRadius), allowed);
+        float t = origin ? 0.75f : Hash01(rx, ry, 3); // pulau awal selalu cukup besar
+        float radius = Mathf.Lerp(lo, hi, t);
+
+        float aspect = 1f + maxStretch * (Hash01(rx, ry, 4) * 2f - 1f);
+        isl.ax = radius * aspect;
+        isl.ay = radius * (2f - aspect);
+
+        float ang = Hash01(rx, ry, 5) * Mathf.PI;
+        isl.cos = Mathf.Cos(ang);
+        isl.sin = Mathf.Sin(ang);
+        isl.minAxis = Mathf.Min(isl.ax, isl.ay);
+        isl.reach = Mathf.Max(isl.ax, isl.ay) * (1f + edgeRoughness) + 1f;
+        isl.ox = 10f + Hash01(rx, ry, 6) * 100f;
+        isl.oy = 10f + Hash01(rx, ry, 7) * 100f;
+
+        islands[key] = isl;
+        return isl;
+    }
+
+    /// <summary>Jarak (sel, perkiraan konservatif) dari titik ke tepi pulau. Negatif = di luar pulau.</summary>
+    private float IslandElev(Island s, float px, float py)
+    {
+        float dx = px - s.cx, dy = py - s.cy;
+        if (dx * dx + dy * dy > s.reach * s.reach) return float.NegativeInfinity;
+
+        float u = dx * s.cos + dy * s.sin;
+        float v = -dx * s.sin + dy * s.cos;
+        float nu = u / s.ax, nv = v / s.ay;
+        float dn = Mathf.Sqrt(nu * nu + nv * nv);
+
+        float ang = Mathf.Atan2(nv, nu);
+        float ca = Mathf.Cos(ang), sa = Mathf.Sin(ang);
+        float n = Mathf.PerlinNoise(s.ox + ca * 1.5f, s.oy + sa * 1.5f) * 0.65f +
+                  Mathf.PerlinNoise(s.ox * 1.7f + ca * 3.5f, s.oy * 1.7f + sa * 3.5f) * 0.35f;
+        float limit = 1f + edgeRoughness * (n - 0.5f) * 2f;
+
+        return (limit - dn) * s.minAxis;
+    }
+
+    private static bool Mandatory(int ax, int ay, int tx, int ty)
+    {
+        return false; // diganti oleh instance method di bawah (dipertahankan agar signature jelas)
+    }
+
+    /// <summary>True kalau jalan wajib region A menuju region T (menuju pulau awal, jadi semua pulau terhubung).</summary>
+    private bool MandatoryEdge(int ax, int ay, int tx, int ty)
+    {
+        if (ax == 0 && ay == 0) return false;
+
+        int dirx = ax == 0 ? 0 : (ax > 0 ? -1 : 1);
+        int diry = ay == 0 ? 0 : (ay > 0 ? -1 : 1);
+
+        bool horiz;
+        if (ay == 0) horiz = true;
+        else if (ax == 0) horiz = false;
+        else horiz = Hash01(ax, ay, 50) < 0.5f;
+
+        return horiz ? (tx == ax + dirx && ty == ay) : (tx == ax && ty == ay + diry);
+    }
+
+    /// <summary>Jalan dari region (rx,ry) ke kanan (horiz) atau ke atas.</summary>
+    private PathEdge GetEdge(int rx, int ry, bool horiz)
+    {
+        long key = Key(rx, ry) ^ (horiz ? 0L : 0x4000000000000000L);
+        if (edges.TryGetValue(key, out PathEdge e)) return e;
+
+        e = new PathEdge();
+        int bx = horiz ? rx + 1 : rx;
+        int by = horiz ? ry : ry + 1;
+
+        e.exists = MandatoryEdge(rx, ry, bx, by) || MandatoryEdge(bx, by, rx, ry) ||
+                   Hash01(rx, ry, horiz ? 60 : 61) < extraConnectionChance;
+
+        if (e.exists)
+        {
+            Island A = GetIsland(rx, ry), B = GetIsland(bx, by);
+            e.a = new Vector2(A.cx, A.cy);
+            e.b = new Vector2(B.cx, B.cy);
+
+            Vector2 d = e.b - e.a;
+            float len = d.magnitude;
+            Vector2 perp = len > 0.001f ? new Vector2(-d.y, d.x) / len : Vector2.zero;
+            float off = (Hash01(rx, ry, horiz ? 70 : 71) * 2f - 1f) * len * pathWiggle;
+            e.m = (e.a + e.b) * 0.5f + perp * off;
+        }
+
+        edges[key] = e;
+        return e;
+    }
+
+    private static float SegDist(Vector2 p, Vector2 a, Vector2 b)
+    {
+        Vector2 ab = b - a;
+        float l2 = ab.sqrMagnitude;
+        float t = l2 < 0.0001f ? 0f : Mathf.Clamp01(Vector2.Dot(p - a, ab) / l2);
+        return (p - (a + ab * t)).magnitude;
+    }
+
+    private float PathElev(float px, float py, int rx, int ry)
+    {
+        float half = pathWidth * 0.5f;
+        Vector2 p = new Vector2(px, py);
+        float best = float.NegativeInfinity;
+
+        for (int dy = -1; dy <= 1; dy++)
+        {
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                for (int h = 0; h < 2; h++)
+                {
+                    PathEdge e = GetEdge(rx + dx, ry + dy, h == 0);
+                    if (!e.exists) continue;
+
+                    float d = Mathf.Min(SegDist(p, e.a, e.m), SegDist(p, e.m, e.b));
+                    float elev = half - d;
+                    if (elev > best) best = elev;
+                }
+            }
+        }
+        return best;
+    }
+
+    /// <summary>Jenis sel di koordinat sel global (gx, gy): air, pasir, rumput, atau jalan. Murni fungsi dari seed.</summary>
+    private byte Classify(int gx, int gy)
+    {
+        float px = gx + 0.5f, py = gy + 0.5f;
+        int S = RegionSize;
+        int rx = FloorDiv(gx + S / 2, S), ry = FloorDiv(gy + S / 2, S);
+
+        float best = float.NegativeInfinity;
+        for (int dy = -1; dy <= 1; dy++)
+        {
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                float e = IslandElev(GetIsland(rx + dx, ry + dy), px, py);
+                if (e > best) best = e;
+            }
+        }
+
+        if (best >= 0f)
+        {
+            float th = sandMargin + beachVariation * ValueNoise(gx * 0.25f, gy * 0.25f, 90);
+            return best >= th ? KGrass : KSand;
+        }
+
+        if (PathElev(px, py, rx, ry) >= 0f) return KPath;
+        return KWater;
     }
 
     /// <summary>
-    /// Buang bentuk yang tidak bisa digambar dengan 9 tile: pasir yang terjepit rumput
-    /// (ujung runcing atau pita selebar 1 sel) dan celah rumput sempit.
+    /// Buang bentuk rumput yang tidak bisa digambar dengan 9 tile (ujung runcing, pita 1 sel, celah 1 sel).
+    /// Dihitung di area chunk + padding, jadi hasilnya sama di semua chunk (tanpa sambungan).
     /// </summary>
-    private static void Cleanup(bool[] m, int w, int h, int iterations)
+    private static void CleanupGrass(byte[] kind, int W)
     {
-        for (int it = 0; it < iterations; it++)
+        for (int it = 0; it < CleanIter; it++)
         {
-            bool[] src = (bool[])m.Clone();
+            bool[] g = new bool[W * W];
+            for (int i = 0; i < g.Length; i++) g[i] = kind[i] == KGrass;
             bool changed = false;
 
-            for (int y = 0; y < h; y++)
+            for (int y = 0; y < W; y++)
             {
-                for (int x = 0; x < w; x++)
+                for (int x = 0; x < W; x++)
                 {
-                    int i = x + y * w;
-                    bool l = At(src, w, h, x - 1, y), r = At(src, w, h, x + 1, y);
-                    bool t = At(src, w, h, x, y + 1), b = At(src, w, h, x, y - 1);
+                    int i = x + y * W;
+                    bool l = GAt(g, W, x - 1, y), r = GAt(g, W, x + 1, y);
+                    bool t = GAt(g, W, x, y + 1), b = GAt(g, W, x, y - 1);
                     int n = (l ? 1 : 0) + (r ? 1 : 0) + (t ? 1 : 0) + (b ? 1 : 0);
 
-                    bool v = src[i];
-                    bool nv = v;
-                    if (v) { if (n <= 1 || (!l && !r) || (!t && !b)) nv = false; }
-                    else { if (n >= 3 || (l && r) || (t && b)) nv = true; }
-
-                    if (nv != v) { m[i] = nv; changed = true; }
+                    if (g[i])
+                    {
+                        if (n <= 1 || (!l && !r) || (!t && !b)) { kind[i] = KSand; changed = true; }
+                    }
+                    else if (kind[i] == KSand)
+                    {
+                        if (n >= 3 || (l && r) || (t && b)) { kind[i] = KGrass; changed = true; }
+                    }
                 }
             }
             if (!changed) break;
         }
     }
 
-    private static void KeepLargest(bool[] m, int w, int h)
+    private static bool GAt(bool[] g, int W, int x, int y)
     {
-        int[] label = new int[w * h];
-        List<int> sizes = new List<int> { 0 };
-        Stack<int> stack = new Stack<int>();
-
-        for (int s = 0; s < m.Length; s++)
-        {
-            if (!m[s] || label[s] != 0) continue;
-
-            int id = sizes.Count;
-            int size = 0;
-            label[s] = id;
-            stack.Push(s);
-            while (stack.Count > 0)
-            {
-                int c = stack.Pop();
-                size++;
-                int cx = c % w, cy = c / w;
-                TryVisit(m, label, stack, w, h, cx - 1, cy, id);
-                TryVisit(m, label, stack, w, h, cx + 1, cy, id);
-                TryVisit(m, label, stack, w, h, cx, cy - 1, id);
-                TryVisit(m, label, stack, w, h, cx, cy + 1, id);
-            }
-            sizes.Add(size);
-        }
-
-        if (sizes.Count <= 2) return; // 0 atau 1 area saja
-
-        int best = 1;
-        for (int k = 2; k < sizes.Count; k++) if (sizes[k] > sizes[best]) best = k;
-        for (int i = 0; i < m.Length; i++) if (m[i] && label[i] != best) m[i] = false;
+        x = Mathf.Clamp(x, 0, W - 1);
+        y = Mathf.Clamp(y, 0, W - 1);
+        return g[x + y * W];
     }
 
-    private static void TryVisit(bool[] m, int[] label, Stack<int> stack, int w, int h, int x, int y, int id)
+    // ===================== PILIH VARIASI (deterministik per sel) =====================
+
+    private Sprite PickAt(WeightedSprite[] list, float total, int gx, int gy, int salt, out int f)
     {
-        if (x < 0 || y < 0 || x >= w || y >= h) return;
-        int n = x + y * w;
-        if (!m[n] || label[n] != 0) return;
-        label[n] = id;
-        stack.Push(n);
+        f = randomFlip ? Mathf.Min(3, (int)(Hash01(gx, gy, salt + 11) * 4f)) : 0;
+
+        if (list.Length == 1) return list[0].sprite;
+
+        float h = Hash01(gx, gy, salt);
+        if (total <= 0.0001f)
+            return list[Mathf.Min(list.Length - 1, (int)(h * list.Length))].sprite;
+
+        float r = h * total;
+        float acc = 0f;
+        foreach (WeightedSprite v in list)
+        {
+            acc += Mathf.Max(0f, v.percent);
+            if (r < acc) return v.sprite;
+        }
+        return list[list.Length - 1].sprite;
     }
 
-    /// <summary>Rumput yang terkurung pasir (tidak tersambung ke tepi map) diubah jadi pasir.</summary>
-    private static void FillHoles(bool[] m, int w, int h)
-    {
-        bool[] reach = new bool[w * h];
-        Stack<int> stack = new Stack<int>();
+    // ===================== AIR =====================
 
-        for (int y = 0; y < h; y++)
-        {
-            for (int x = 0; x < w; x++)
-            {
-                if (x != 0 && y != 0 && x != w - 1 && y != h - 1) continue;
-                int i = x + y * w;
-                if (!m[i] && !reach[i]) { reach[i] = true; stack.Push(i); }
-            }
-        }
-
-        while (stack.Count > 0)
-        {
-            int c = stack.Pop();
-            int cx = c % w, cy = c / w;
-            for (int k = 0; k < 4; k++)
-            {
-                int nx = cx + (k == 0 ? -1 : k == 1 ? 1 : 0);
-                int ny = cy + (k == 2 ? -1 : k == 3 ? 1 : 0);
-                if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-                int n = nx + ny * w;
-                if (m[n] || reach[n]) continue;
-                reach[n] = true;
-                stack.Push(n);
-            }
-        }
-
-        for (int i = 0; i < m.Length; i++) if (!m[i] && !reach[i]) m[i] = true;
-    }
-
-    /// <summary>True kalau semua sel bisa digambar rapi: tidak ada pasir terjepit rumput dan tidak ada celah rumput 1 sel.</summary>
-    private static bool IsValidMask(bool[] m, int w, int h)
-    {
-        for (int y = 0; y < h; y++)
-        {
-            for (int x = 0; x < w; x++)
-            {
-                bool l = At(m, w, h, x - 1, y), r = At(m, w, h, x + 1, y);
-                bool t = At(m, w, h, x, y + 1), b = At(m, w, h, x, y - 1);
-
-                if (m[x + y * w])
-                {
-                    int grassSides = (l ? 0 : 1) + (r ? 0 : 1) + (t ? 0 : 1) + (b ? 0 : 1);
-                    if ((!l && !r) || (!t && !b) || grassSides >= 3) return false;
-                }
-                else
-                {
-                    if ((l && r) || (t && b)) return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    // ---------- Zona air (laut + pantai) ----------
-
-    /// <summary>
-    /// Buat mask air di dalam zona (mask). Air mengisi hampir seluruh zona; yang tersisa untuk pasir hanyalah
-    /// pita pantai di sisi daratan selebar sandMargin sampai sandMargin + beachVariation sel (jarak 8 arah dari rumput).
-    /// Jadi rumput tidak pernah menyentuh air. Return null kalau air kurang besar atau tidak menempel ke tepi map.
-    /// </summary>
-    private bool[] BuildWater(bool[] m, int w, int h, System.Random rng)
-    {
-        int margin = Mathf.Max(1, sandMargin);
-        int[] dist = DistanceToGrass(m, w, h);
-
-        float o1 = 10f + R(rng) * 100f, o2 = 10f + R(rng) * 100f;
-        bool[] water = new bool[w * h];
-
-        for (int y = 0; y < h; y++)
-        {
-            for (int x = 0; x < w; x++)
-            {
-                int i = x + y * w;
-                if (!m[i]) continue;
-
-                float n = Mathf.PerlinNoise(o1 + x * 0.18f, o2 + y * 0.18f);
-                float threshold = margin + beachVariation * n;
-                water[i] = dist[i] > threshold;
-            }
-        }
-
-        // Haluskan garis pantai, tapi air tetap di luar pita pantai minimum
-        for (int pass = 0; pass < 2; pass++)
-        {
-            Cleanup(water, w, h, 8);
-            for (int i = 0; i < water.Length; i++) water[i] = water[i] && m[i] && dist[i] > margin;
-        }
-        KeepLargest(water, w, h);
-
-        int count = 0;
-        bool touchesEdge = false;
-        for (int y = 0; y < h; y++)
-        {
-            for (int x = 0; x < w; x++)
-            {
-                if (!water[x + y * w]) continue;
-                count++;
-                if (x == 0 || y == 0 || x == w - 1 || y == h - 1) touchesEdge = true;
-            }
-        }
-
-        int zoneCells = CountTrue(m);
-        if (!touchesEdge || count < Mathf.Max(12, Mathf.RoundToInt(zoneCells * 0.35f))) return null;
-        return water;
-    }
-
-    /// <summary>
-    /// Jarak (Chebyshev, 8 arah) tiap sel zona ke sel rumput terdekat. Rumput = 0.
-    /// Tepi map tidak dihitung sebagai rumput, jadi air bisa sampai ke ujung map.
-    /// </summary>
-    private static int[] DistanceToGrass(bool[] m, int w, int h)
-    {
-        int[] dist = new int[w * h];
-        Queue<int> q = new Queue<int>();
-
-        for (int i = 0; i < dist.Length; i++)
-        {
-            if (!m[i]) { dist[i] = 0; q.Enqueue(i); }
-            else dist[i] = -1;
-        }
-
-        while (q.Count > 0)
-        {
-            int c = q.Dequeue();
-            int cx = c % w, cy = c / w;
-            for (int dy = -1; dy <= 1; dy++)
-            {
-                for (int dx = -1; dx <= 1; dx++)
-                {
-                    if (dx == 0 && dy == 0) continue;
-                    int nx = cx + dx, ny = cy + dy;
-                    if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-                    int n = nx + ny * w;
-                    if (dist[n] >= 0) continue;
-                    dist[n] = dist[c] + 1;
-                    q.Enqueue(n);
-                }
-            }
-        }
-
-        for (int i = 0; i < dist.Length; i++) if (dist[i] < 0) dist[i] = int.MaxValue / 2; // tidak ada rumput sama sekali
-        return dist;
-    }
-
-    /// <summary>
-    /// Potong gambar air utuh jadi sprite per sel (1 sel = tileSize unit = tileSize * waterPixelsPerUnit piksel).
-    /// Contoh 1536 x 1356 px di 256 PPU: 6 kolom x 5 baris, sisa 76 px di atas tidak dipakai.
-    /// </summary>
-    private bool PrepareWater(Vector2 tileSize)
+    private bool PrepareWater(Vector2 ts)
     {
         waterSubs = null;
         waterCols = 0;
@@ -981,15 +1063,9 @@ public class Ground_Generator_Zone : MonoBehaviour
 
         if (sheetWater == null) return false;
 
-        if (mode == OutputMode.GameObjects && saveInScene)
-        {
-            Debug.LogWarning("[Ground_Generator_Zone] Air dilewati: sprite potongan air dibuat saat runtime, tidak bisa disimpan di scene (mode GameObjects + Save In Scene).", this);
-            return false;
-        }
-
         float ppuWater = Mathf.Max(1f, waterPixelsPerUnit);
-        int cellW = Mathf.Max(1, Mathf.RoundToInt(tileSize.x * ppuWater));
-        int cellH = Mathf.Max(1, Mathf.RoundToInt(tileSize.y * ppuWater));
+        int cellW = Mathf.Max(1, Mathf.RoundToInt(ts.x * ppuWater));
+        int cellH = Mathf.Max(1, Mathf.RoundToInt(ts.y * ppuWater));
 
         waterCols = sheetWater.width / cellW;
         waterRows = sheetWater.height / cellH;
@@ -1001,14 +1077,14 @@ public class Ground_Generator_Zone : MonoBehaviour
             return false;
         }
 
-        float spritePpu = cellW / Mathf.Max(0.0001f, tileSize.x);
+        float spritePpu = cellW / Mathf.Max(0.0001f, ts.x);
         waterSubs = new Sprite[waterCols * waterRows];
 
         for (int r = 0; r < waterRows; r++)
         {
             for (int c = 0; c < waterCols; c++)
             {
-                Rect rect = new Rect(c * cellW, r * cellH, cellW, cellH); // r = 0 baris paling bawah
+                Rect rect = new Rect(c * cellW, r * cellH, cellW, cellH);
                 Sprite sp = Sprite.Create(sheetWater, rect, new Vector2(0.5f, 0.5f), spritePpu, 0, SpriteMeshType.FullRect);
                 sp.name = "Water_" + c + "_" + r;
                 sp.hideFlags = HideFlags.DontSave;
@@ -1016,60 +1092,38 @@ public class Ground_Generator_Zone : MonoBehaviour
                 waterSubs[c + r * waterCols] = sp;
             }
         }
+
+        waterOffX = (int)(Hash01(7, 7, 901) * waterCols * 2f);
+        waterOffY = (int)(Hash01(8, 8, 902) * waterRows * 2f);
         return true;
     }
 
-    /// <summary>Sprite air (potongan gambar) untuk sel (x, y), plus flip-nya. Dipakai sel air dan layer air di bawah pasir pantai.</summary>
-    private Sprite WaterSpriteFor(int x, int y, out int f)
+    /// <summary>Potongan gambar air untuk sel global (gx, gy), berkesinambungan lintas chunk (juga untuk koordinat negatif).</summary>
+    private Sprite WaterSpriteFor(int gx, int gy, out int f)
     {
-        int gx = x + waterOffX, gy = y + waterOffY;
-        int cx = gx % waterCols, cy = gy % waterRows;
+        int ax = gx + waterOffX, ay = gy + waterOffY;
+        int cx = FloorMod(ax, waterCols), cy = FloorMod(ay, waterRows);
         f = 0;
 
         if (mirrorWaterRepeat)
         {
-            if (((gx / waterCols) & 1) == 1) { cx = waterCols - 1 - cx; f |= 1; }
-            if (((gy / waterRows) & 1) == 1) { cy = waterRows - 1 - cy; f |= 2; }
+            if ((FloorDiv(ax, waterCols) & 1) == 1) { cx = waterCols - 1 - cx; f |= 1; }
+            if ((FloorDiv(ay, waterRows) & 1) == 1) { cy = waterRows - 1 - cy; f |= 2; }
         }
 
         return waterSubs[cx + cy * waterCols];
     }
 
-    /// <summary>
-    /// Isi sel air dengan potongan gambar air yang berkesinambungan.
-    /// Kalau zona lebih besar dari gambar, gambar diulang (dicerminkan kalau Mirror Water Repeat aktif, supaya sambungannya mulus).
-    /// </summary>
-    private void ApplyWater(bool[] water, Sprite[] sprites, int[] flip, int w, int h, System.Random rng)
+    // ===================== GRADIEN PANTAI =====================
+
+    /// <summary>Field air halus (0 = darat, 1 = air dalam): mask air di-blur Gaussian, S sampel per sel.</summary>
+    private float[] BuildWaterField(bool[] water, int W, int S)
     {
-        waterOffX = rng.Next(waterCols * 2);
-        waterOffY = rng.Next(waterRows * 2);
-
-        for (int y = 0; y < h; y++)
-        {
-            for (int x = 0; x < w; x++)
-            {
-                int i = x + y * w;
-                if (!water[i]) continue;
-
-                sprites[i] = WaterSpriteFor(x, y, out int f);
-                flip[i] = f;
-            }
-        }
-    }
-
-    // ---------- Gradien pantai (air memudar halus ke pasir) ----------
-
-    /// <summary>
-    /// Hitung field air yang halus (0 = pasir/darat, 1 = air dalam) dengan mem-blur mask air secara Gaussian.
-    /// Resolusi field = S sampel per sel. Tepi map dianggap menerus, jadi air di ujung map tidak memudar di tepi map.
-    /// </summary>
-    private float[] BuildWaterField(bool[] water, int w, int h, int S)
-    {
-        int fw = w * S, fh = h * S;
-        float[] a = new float[fw * fh];
-        for (int y = 0; y < fh; y++)
+        int fw = W * S;
+        float[] a = new float[fw * fw];
+        for (int y = 0; y < fw; y++)
             for (int x = 0; x < fw; x++)
-                a[x + y * fw] = water[(x / S) + (y / S) * w] ? 1f : 0f;
+                a[x + y * fw] = water[(x / S) + (y / S) * W] ? 1f : 0f;
 
         float sigma = Mathf.Max(0.5f, shoreFadeWidth / 3f * S);
         int radius = Mathf.CeilToInt(sigma * 3f);
@@ -1085,8 +1139,7 @@ public class Ground_Generator_Zone : MonoBehaviour
 
         float[] b = new float[a.Length];
 
-        // Pass horizontal: a -> b
-        for (int y = 0; y < fh; y++)
+        for (int y = 0; y < fw; y++)
         {
             int row = y * fw;
             for (int x = 0; x < fw; x++)
@@ -1098,82 +1151,25 @@ public class Ground_Generator_Zone : MonoBehaviour
             }
         }
 
-        // Pass vertikal: b -> a
         for (int x = 0; x < fw; x++)
         {
-            for (int y = 0; y < fh; y++)
+            for (int y = 0; y < fw; y++)
             {
                 float acc = 0f;
                 for (int j = -radius; j <= radius; j++)
-                    acc += b[x + Mathf.Clamp(y + j, 0, fh - 1) * fw] * k[j + radius];
+                    acc += b[x + Mathf.Clamp(y + j, 0, fw - 1) * fw] * k[j + radius];
                 a[x + y * fw] = acc;
             }
         }
         return a;
     }
 
-    /// <summary>Ubah nilai field (0..1) jadi alpha air yang halus (smoothstep). Garis pantai = field 0.5 = alpha 0.5.</summary>
     private float ShoreAlpha(float f)
     {
         float t = Mathf.Clamp01((f - 0.03f) / 0.94f);
         float a = t * t * (3f - 2f * t);
         if (Mathf.Abs(shoreFadeCurve - 1f) > 0.001f) a = Mathf.Pow(a, Mathf.Max(0.05f, shoreFadeCurve));
         return a;
-    }
-
-    /// <summary>
-    /// Buat layer air bergradien. Untuk tiap sel di zona pasir/air yang berada dalam jangkauan gradien:
-    /// sprite air dibakar dengan alpha dari field halus (layer atas). Kalau selnya sel air, sprite utamanya diganti
-    /// pasir supaya ada pasir di bawah air yang transparan. Sel air dalam tetap air biasa. Return jumlah sel bergradien.
-    /// </summary>
-    private int BuildShore(bool[] water, bool[] zone, Sprite[] sprites, int[] flip, int w, int h, System.Random rng,
-                           out Sprite[] over, out int[] overFlip)
-    {
-        over = new Sprite[w * h];
-        overFlip = new int[w * h];
-
-        int S = Mathf.Clamp(shoreFieldResolution, 4, 16);
-        int fw = w * S, fh = h * S;
-        float[] field = BuildWaterField(water, w, h, S);
-
-        // Simpan field untuk deteksi garis pantai (WaterAlphaAtCell)
-        shoreField = field;
-        shoreFieldS = S;
-
-        int count = 0;
-        for (int y = 0; y < h; y++)
-        {
-            for (int x = 0; x < w; x++)
-            {
-                int i = x + y * w;
-                if (!zone[i]) continue; // rumput tidak disentuh
-
-                float minA = 1f, maxA = 0f;
-                for (int sy = 0; sy < S; sy++)
-                {
-                    for (int sx = 0; sx < S; sx++)
-                    {
-                        float a = ShoreAlpha(field[(x * S + sx) + (y * S + sy) * fw]);
-                        if (a < minA) minA = a;
-                        if (a > maxA) maxA = a;
-                    }
-                }
-
-                if (maxA <= 0.004f) continue; // jauh dari air: pasir biasa
-                if (minA >= 0.996f) continue; // air dalam: air biasa
-
-                Sprite waterSp = WaterSpriteFor(x, y, out int wf);
-                Sprite baked = BakeWaterShore(waterSp, wf, field, fw, fh, x, y, S);
-                if (baked == null) continue;
-
-                over[i] = baked;
-
-                // Sel air di dekat pantai: sediakan pasir di bawah air yang transparan
-                if (water[i]) PickVariant(sand, sprites, flip, i, w, rng);
-                count++;
-            }
-        }
-        return count;
     }
 
     private ShoreSource GetShoreSource(Sprite s)
@@ -1198,79 +1194,86 @@ public class Ground_Generator_Zone : MonoBehaviour
     }
 
     /// <summary>
-    /// Bakar satu sprite air dengan alpha dari field halus (sampel bilinear per piksel, jadi mulus lintas tile).
-    /// Flip tile air dibakar ke piksel, jadi sprite hasil tidak perlu dibalik lagi.
+    /// Bakar satu sprite air dengan alpha dari field halus. (ci, cj) = indeks sel di area chunk + padding.
+    /// Texture hasil dimiliki chunk (dibuang saat chunk di-unload).
     /// </summary>
-    private Sprite BakeWaterShore(Sprite src, int f, float[] field, int fw, int fh, int cx, int cy, int S)
+    private Sprite BakeWaterShore(Sprite src, int f, float[] field, int fw, int fh, int ci, int cj, int S,
+                                  List<Object> owner, int gx, int gy)
     {
         if (src == null) return null;
         ShoreSource ss = GetShoreSource(src);
         if (ss == null) return null;
 
         int sw = ss.w, sh = ss.h;
-        Color32[] outPx = new Color32[sw * sh];
-
-        // Koordinat horizontal dihitung sekali per kolom
-        int[] x0s = new int[sw], x1s = new int[sw];
-        float[] txs = new float[sw];
-        for (int px = 0; px < sw; px++)
+        int ow = sw, oh = sh;
+        if (shoreBakeResolution > 0 && sw > shoreBakeResolution)
         {
-            float fx = (cx + (px + 0.5f) / sw) * S - 0.5f;
+            ow = shoreBakeResolution;
+            oh = Mathf.Max(1, Mathf.RoundToInt(sh * (float)ow / sw));
+        }
+
+        Color32[] outPx = new Color32[ow * oh];
+
+        int[] x0s = new int[ow], x1s = new int[ow], sxs = new int[ow];
+        float[] txs = new float[ow];
+        for (int px = 0; px < ow; px++)
+        {
+            float fx = (ci + (px + 0.5f) / ow) * S - 0.5f;
             int x0 = Mathf.FloorToInt(fx);
             txs[px] = fx - x0;
             x0s[px] = Mathf.Clamp(x0, 0, fw - 1);
             x1s[px] = Mathf.Clamp(x0 + 1, 0, fw - 1);
+
+            int sx = Mathf.Min(sw - 1, (int)((px + 0.5f) * sw / ow));
+            sxs[px] = (f & 1) != 0 ? sw - 1 - sx : sx;
         }
 
-        for (int py = 0; py < sh; py++)
+        for (int py = 0; py < oh; py++)
         {
-            float fy = (cy + (py + 0.5f) / sh) * S - 0.5f;
+            float fy = (cj + (py + 0.5f) / oh) * S - 0.5f;
             int y0 = Mathf.FloorToInt(fy);
             float ty = fy - y0;
             int row0 = Mathf.Clamp(y0, 0, fh - 1) * fw;
             int row1 = Mathf.Clamp(y0 + 1, 0, fh - 1) * fw;
-            int srcY = (f & 2) != 0 ? sh - 1 - py : py;
 
-            for (int px = 0; px < sw; px++)
+            int sy = Mathf.Min(sh - 1, (int)((py + 0.5f) * sh / oh));
+            int srcY = (f & 2) != 0 ? sh - 1 - sy : sy;
+
+            for (int px = 0; px < ow; px++)
             {
                 float tx = txs[px];
                 float v0 = Mathf.Lerp(field[row0 + x0s[px]], field[row0 + x1s[px]], tx);
                 float v1 = Mathf.Lerp(field[row1 + x0s[px]], field[row1 + x1s[px]], tx);
                 float a = ShoreAlpha(Mathf.Lerp(v0, v1, ty));
 
-                int srcX = (f & 1) != 0 ? sw - 1 - px : px;
-                Color32 c = ss.px[srcY * sw + srcX];
+                Color32 c = ss.px[srcY * sw + sxs[px]];
                 c.a = (byte)Mathf.RoundToInt(c.a * a);
-                outPx[py * sw + px] = c;
+                outPx[py * ow + px] = c;
             }
         }
 
-        Texture2D tex = new Texture2D(sw, sh, TextureFormat.RGBA32, false);
+        Texture2D tex = new Texture2D(ow, oh, TextureFormat.RGBA32, false);
         tex.filterMode = ss.filter;
         tex.wrapMode = TextureWrapMode.Clamp;
         tex.hideFlags = HideFlags.DontSave;
         tex.SetPixels32(outPx);
         tex.Apply(false, true);
 
-        Sprite sp = Sprite.Create(tex, new Rect(0, 0, sw, sh), new Vector2(0.5f, 0.5f), ss.ppu, 0, SpriteMeshType.FullRect);
-        sp.name = "WaterShore_" + cx + "_" + cy;
+        Sprite sp = Sprite.Create(tex, new Rect(0, 0, ow, oh), new Vector2(0.5f, 0.5f), ss.ppu * ow / sw, 0, SpriteMeshType.FullRect);
+        sp.name = "WaterShore_" + gx + "_" + gy;
         sp.hideFlags = HideFlags.DontSave;
 
-        createdAssets.Add(tex);
-        createdAssets.Add(sp);
+        owner.Add(tex);
+        owner.Add(sp);
         return sp;
     }
 
-    // ---------- Efek gelombang air ----------
+    // ===================== GELOMBANG =====================
 
-    /// <summary>
-    /// Buat material shader gelombang. Grid world (origin + ukuran sel) dikirim ke shader supaya gelombang
-    /// dihitung di world space dan sambungan antar sel diredam.
-    /// </summary>
-    private void PrepareWaveMaterial(Rect rect, int w, int h, bool needed)
+    private void PrepareWaveMaterial()
     {
         waveMaterial = null;
-        if (!needed || !enableWaves) return;
+        if (!WaterActive || !enableWaves) return;
 
         Shader sh = waveShader != null ? waveShader : Shader.Find("Ground/WaterWave");
         if (sh == null)
@@ -1285,11 +1288,14 @@ public class Ground_Generator_Zone : MonoBehaviour
             return;
         }
 
+        Vector3 o = rootT.position;
+        Vector3 sc = rootT.lossyScale;
+
         Material m = new Material(sh);
         m.name = "WaterWave_Runtime";
         m.hideFlags = HideFlags.DontSave;
-        m.SetVector("_GridOrigin", new Vector4(rect.xMin, rect.yMin, 0f, 0f));
-        m.SetVector("_CellSize", new Vector4(rect.width / Mathf.Max(1, w), rect.height / Mathf.Max(1, h), 0f, 0f));
+        m.SetVector("_GridOrigin", new Vector4(o.x, o.y, 0f, 0f));
+        m.SetVector("_CellSize", new Vector4(tileSize.x * Mathf.Abs(sc.x), tileSize.y * Mathf.Abs(sc.y), 0f, 0f));
         m.SetFloat("_WaveAmp", waveAmplitude);
         m.SetFloat("_WaveFreq", waveFrequency);
         m.SetFloat("_WaveSpeed", waveSpeed);
@@ -1301,12 +1307,11 @@ public class Ground_Generator_Zone : MonoBehaviour
         waveMaterial = m;
     }
 
-    // ---------- Peralihan seamless: kenali peran tile + buat sudut dalam ----------
+    // ===================== PERALIHAN SEAMLESS =====================
 
     private static readonly string[] RoleNames =
         { "kiri-atas", "atas", "kanan-atas", "kiri", "tengah", "kanan", "kiri-bawah", "bawah", "kanan-bawah" };
 
-    // Porsi rumput yang diharapkan di tepi tile (atas, bawah, kiri, kanan) untuk tiap peran
     private static readonly float[][] ExpectedEdges =
     {
         new float[] { 1f, .5f, 1f, .5f },  // kiri-atas
@@ -1320,8 +1325,6 @@ public class Ground_Generator_Zone : MonoBehaviour
         new float[] { .5f, 1f, .5f, 1f },  // kanan-bawah
     };
 
-    // Sudut dalam (bit 1 = kiri-atas, 2 = kanan-atas, 4 = kiri-bawah, 8 = kanan-bawah):
-    // rumput hanya di irisan dua tile tepi (atas+kiri, atas+kanan, bawah+kiri, bawah+kanan)
     private static readonly int[] NotchA = { 1, 1, 7, 7 };
     private static readonly int[] NotchB = { 3, 5, 3, 5 };
 
@@ -1390,7 +1393,6 @@ public class Ground_Generator_Zone : MonoBehaviour
         ppu = roleSprite[0].pixelsPerUnit;
 
         if (!synthesizeInnerCorners) return;
-        if (mode == OutputMode.GameObjects && saveInScene) return; // sprite buatan runtime tidak bisa disimpan di scene
 
         Sprite sandSprite = sand.Where(v => v != null && v.sprite != null).Select(v => v.sprite).First();
         sandBasePx = ReadSprite(sandSprite, out int sandW, out int sandH);
@@ -1398,7 +1400,6 @@ public class Ground_Generator_Zone : MonoBehaviour
         else Debug.LogWarning("[Ground_Generator_Zone] Ukuran sprite pasir berbeda dari tile peralihan. Sudut dalam tidak dibuat.", this);
     }
 
-    /// <summary>Cari penugasan tile -> peran dengan selisih tepi terkecil (semua 9! kemungkinan, dipangkas).</summary>
     private static void AssignRoles(int role, float cost, float[][] feat, bool[] used, int[] cur, int[] best, ref float bestCost)
     {
         if (cost >= bestCost) return;
@@ -1427,7 +1428,6 @@ public class Ground_Generator_Zone : MonoBehaviour
         }
     }
 
-    /// <summary>Porsi piksel rumput di tiap tepi tile: atas, bawah, kiri, kanan.</summary>
     private static float[] EdgeFeature(Color32[] px, int w, int h)
     {
         int band = Mathf.Max(2, Mathf.Min(w, h) / 64);
@@ -1482,10 +1482,6 @@ public class Ground_Generator_Zone : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// Tile dasar (peran 0-8, atau 9 = pasir biasa) ditambah satu/lebih sudut dalam.
-    /// Piksel rumput sudut dalam diambil dari irisan dua tile tepi, jadi sambungannya pas dengan tile tetangga.
-    /// </summary>
     private Sprite GetComposite(int baseId, int notch)
     {
         int key = baseId * 16 + notch;
@@ -1522,319 +1518,20 @@ public class Ground_Generator_Zone : MonoBehaviour
         return sp;
     }
 
-    /// <summary>Hapus semua sprite/texture buatan runtime (sudut dalam, gradien pantai, potongan air). Texture sheet air asli tidak disentuh.</summary>
-    private void ClearComposites()
-    {
-        foreach (Object o in createdAssets) DestroyObj(o);
-        createdAssets.Clear();
-        composites.Clear();
-        shoreSources.Clear();
-        shoreField = null;
-        waveMaterial = null;
-        waterSubs = null;
-    }
-
-    // ---------- Penempatan zona (persegi panjang, dipakai mode Rectangle / cadangan) ----------
-
-    private RectInt PlanSand(int w, int h, System.Random rng)
-    {
-        int sw = SizeAlong(w, rng);
-        int sh = SizeAlong(h, rng);
-
-        SandPlacement p = ResolvePlacement(rng);
-
-        int x, y;
-        switch (p)
-        {
-            case SandPlacement.Corner:
-            {
-                int c = rng.Next(4);
-                x = (c & 1) == 0 ? 0 : w - sw;
-                y = (c & 2) == 0 ? 0 : h - sh;
-                break;
-            }
-            case SandPlacement.Side:
-            {
-                int s = rng.Next(4);
-                if (s == 0) { x = 0; y = rng.Next(1, Mathf.Max(2, h - sh)); }          // kiri
-                else if (s == 1) { x = w - sw; y = rng.Next(1, Mathf.Max(2, h - sh)); } // kanan
-                else if (s == 2) { y = 0; x = rng.Next(1, Mathf.Max(2, w - sw)); }      // bawah
-                else { y = h - sh; x = rng.Next(1, Mathf.Max(2, w - sw)); }             // atas
-                break;
-            }
-            default: // Center
-                x = rng.Next(1, Mathf.Max(2, w - sw));
-                y = rng.Next(1, Mathf.Max(2, h - sh));
-                break;
-        }
-
-        return new RectInt(x, y, sw, sh);
-    }
-
-    private int SizeAlong(int dim, System.Random rng)
-    {
-        GetZoneFractions(out float lo, out float hi);
-        float f = Mathf.Lerp(lo, hi, (float)rng.NextDouble());
-        int size = Mathf.RoundToInt(f * dim);
-        return Mathf.Clamp(size, 3, Mathf.Max(3, dim - 2)); // min 3 supaya ada tile peralihan + isi, sisakan rumput di sisi lawan
-    }
-
-    // ---------- Pilih variasi ----------
-
-    private void PickVariant(List<WeightedSprite> list, Sprite[] sprites, int[] flip, int i, int w, System.Random rng)
-    {
-        List<WeightedSprite> valid = list.Where(v => v != null && v.sprite != null).ToList();
-        float total = valid.Sum(v => Mathf.Max(0f, v.percent));
-
-        Sprite chosen = valid[0].sprite;
-        int f = 0;
-
-        int tries = avoidAdjacentRepeat ? 8 : 1;
-        for (int t = 0; t < tries; t++)
-        {
-            if (total <= 0.0001f)
-            {
-                chosen = valid[rng.Next(valid.Count)].sprite;
-            }
-            else
-            {
-                float r = (float)rng.NextDouble() * total;
-                float acc = 0f;
-                chosen = valid[valid.Count - 1].sprite;
-                foreach (WeightedSprite v in valid)
-                {
-                    acc += Mathf.Max(0f, v.percent);
-                    if (r < acc) { chosen = v.sprite; break; }
-                }
-            }
-
-            f = randomFlip ? rng.Next(4) : 0;
-
-            bool same = false;
-            if (i % w > 0 && sprites[i - 1] == chosen && flip[i - 1] == f) same = true;
-            if (i >= w && sprites[i - w] == chosen && flip[i - w] == f) same = true;
-            if (!same) break;
-        }
-
-        sprites[i] = chosen;
-        flip[i] = f;
-    }
-
-    // ---------- Area yang ditutupi ----------
-
-    public bool TryGetPlannedRect(out Rect rect)
-    {
-        rect = default;
-
-        Sprite first = grass.Where(v => v != null && v.sprite != null).Select(v => v.sprite).FirstOrDefault();
-        if (first == null) return false;
-
-        Vector2 ts = first.bounds.size;
-        int w = Mathf.Max(5, gridWidth);
-        int h = Mathf.Max(5, gridHeight);
-
-        Vector3 a, b;
-
-        if (mode == OutputMode.Tilemap)
-        {
-            Vector3Int off = centerOnThis ? new Vector3Int(-w / 2, -h / 2, 0) : Vector3Int.zero;
-
-            if (tilemap != null)
-            {
-                Vector3Int s = tilemap.WorldToCell(transform.position) + off;
-                a = tilemap.CellToWorld(s);
-                b = tilemap.CellToWorld(s + new Vector3Int(w, h, 0));
-            }
-            else
-            {
-                a = transform.TransformPoint(new Vector3(off.x * ts.x, off.y * ts.y, 0f));
-                b = transform.TransformPoint(new Vector3((off.x + w) * ts.x, (off.y + h) * ts.y, 0f));
-            }
-        }
-        else
-        {
-            float offX = centerOnThis ? -w * ts.x * 0.5f : 0f;
-            float offY = centerOnThis ? -h * ts.y * 0.5f : 0f;
-            a = transform.TransformPoint(new Vector3(offX, offY, 0f));
-            b = transform.TransformPoint(new Vector3(offX + w * ts.x, offY + h * ts.y, 0f));
-        }
-
-        rect = Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
-        return true;
-    }
-
-    // ---------- Mode Tilemap ----------
-
-    private void GenerateTilemap(Sprite[] sprites, int[] flip, Sprite[] over, int[] overFlip, int w, int h, Vector2 tileSize)
-    {
-        Tilemap tm = tilemap;
-        Vector3Int start;
-        Transform underParent;
-        string layerName = sortingLayerName;
-        int order = sortingOrder;
-
-        if (tm == null)
-        {
-            GameObject root = new GameObject(RootName);
-            root.hideFlags = HideFlags.DontSave;
-            root.transform.SetParent(transform, false);
-
-            Grid grid = root.AddComponent<Grid>();
-            grid.cellSize = new Vector3(tileSize.x, tileSize.y, 0f);
-
-            GameObject tmGo = new GameObject("GroundTilemap");
-            tmGo.hideFlags = HideFlags.DontSave;
-            tmGo.transform.SetParent(root.transform, false);
-
-            tm = tmGo.AddComponent<Tilemap>();
-            TilemapRenderer r = tmGo.AddComponent<TilemapRenderer>();
-            r.sortingLayerName = sortingLayerName;
-            r.sortingOrder = sortingOrder;
-
-            start = centerOnThis ? new Vector3Int(-w / 2, -h / 2, 0) : Vector3Int.zero;
-            underParent = root.transform;
-        }
-        else
-        {
-            start = tm.WorldToCell(transform.position) + (centerOnThis ? new Vector3Int(-w / 2, -h / 2, 0) : Vector3Int.zero);
-            underParent = tm.transform.parent != null ? tm.transform.parent : tm.transform;
-
-            TilemapRenderer ur = tm.GetComponent<TilemapRenderer>();
-            if (ur != null)
-            {
-                layerName = ur.sortingLayerName;
-                order = ur.sortingOrder;
-            }
-        }
-
-        Dictionary<Sprite, Tile> tileOf = new Dictionary<Sprite, Tile>();
-
-        FillTilemap(tm, start, sprites, flip, w, h, tileOf);
-
-        // Layer air: tilemap terpisah di atas tanah. Berisi air dalam + air bergradien di pantai (alpha halus).
-        // Pasir di bawahnya terlihat menembus bagian air yang transparan.
-        if (over != null)
-        {
-            overlayGO = new GameObject(OverlayName);
-            overlayGO.hideFlags = HideFlags.DontSave;
-            overlayGO.transform.SetParent(underParent, false);
-            overlayGO.transform.localPosition = tm.transform.localPosition;
-            overlayGO.transform.localRotation = tm.transform.localRotation;
-            overlayGO.transform.localScale = tm.transform.localScale;
-
-            Tilemap otm = overlayGO.AddComponent<Tilemap>();
-            TilemapRenderer orr = overlayGO.AddComponent<TilemapRenderer>();
-            orr.sortingLayerName = layerName;
-            orr.sortingOrder = order + 1;
-            if (waveMaterial != null) orr.sharedMaterial = waveMaterial;
-
-            FillTilemap(otm, start, over, overFlip, w, h, tileOf);
-        }
-    }
-
-    /// <summary>Isi satu Tilemap dengan array sprite (sprite null = sel dikosongkan), termasuk flip lewat transform matrix.</summary>
-    private void FillTilemap(Tilemap tm, Vector3Int start, Sprite[] sprites, int[] flip, int w, int h, Dictionary<Sprite, Tile> tileOf)
-    {
-        TileBase[] block = new TileBase[w * h];
-        for (int i = 0; i < block.Length; i++)
-        {
-            Sprite s = sprites[i];
-            if (s == null) continue;
-
-            if (!tileOf.TryGetValue(s, out Tile t))
-            {
-                t = ScriptableObject.CreateInstance<Tile>();
-                t.sprite = s;
-                t.colliderType = Tile.ColliderType.None;
-                t.hideFlags = HideFlags.DontSave;
-                tileOf[s] = t;
-                createdTiles.Add(t);
-            }
-            block[i] = t;
-        }
-
-        tm.SetTilesBlock(new BoundsInt(start.x, start.y, 0, w, h, 1), block);
-
-        // Flip dipakai oleh variasi rumput/pasir (Random Flip) dan oleh air (Mirror Water Repeat)
-        for (int i = 0; i < flip.Length; i++)
-        {
-            if (flip[i] == 0 || sprites[i] == null) continue;
-            Vector3Int pos = new Vector3Int(start.x + i % w, start.y + i / w, 0);
-            Vector3 scale = new Vector3((flip[i] & 1) != 0 ? -1f : 1f, (flip[i] & 2) != 0 ? -1f : 1f, 1f);
-            tm.SetTransformMatrix(pos, Matrix4x4.TRS(Vector3.zero, Quaternion.identity, scale));
-        }
-    }
-
-    // ---------- Mode GameObjects ----------
-
-    private void GenerateObjects(Sprite[] sprites, int[] flip, Sprite[] over, int[] overFlip, int w, int h, Vector2 tileSize)
-    {
-        if (w * h > 3000)
-            Debug.LogWarning($"[Ground_Generator_Zone] {w * h} GameObject itu banyak. Pertimbangkan mode Tilemap.", this);
-
-        HideFlags flags = saveInScene ? HideFlags.None : HideFlags.DontSave;
-
-        GameObject root = new GameObject(RootName);
-        root.hideFlags = flags;
-        root.transform.SetParent(transform, false);
-
-        float offX = centerOnThis ? -w * tileSize.x * 0.5f : 0f;
-        float offY = centerOnThis ? -h * tileSize.y * 0.5f : 0f;
-
-        for (int y = 0; y < h; y++)
-        {
-            for (int x = 0; x < w; x++)
-            {
-                int i = x + y * w;
-                Vector3 localPos = new Vector3(offX + (x + 0.5f) * tileSize.x,
-                                               offY + (y + 0.5f) * tileSize.y, 0f);
-
-                // Tanah (rumput / pasir). Sel air murni dikosongkan, airnya ada di layer air.
-                if (sprites[i] != null)
-                {
-                    GameObject go = new GameObject($"Tile_{x}_{y}");
-                    go.hideFlags = flags;
-                    go.transform.SetParent(root.transform, false);
-                    go.transform.localPosition = localPos;
-
-                    SpriteRenderer sr = go.AddComponent<SpriteRenderer>();
-                    sr.sprite = sprites[i];
-                    sr.flipX = (flip[i] & 1) != 0;
-                    sr.flipY = (flip[i] & 2) != 0;
-                    sr.sortingLayerName = sortingLayerName;
-                    sr.sortingOrder = sortingOrder;
-                }
-
-                // Layer air (di atas tanah, bergelombang kalau material tersedia)
-                if (over != null && over[i] != null)
-                {
-                    GameObject og = new GameObject($"Water_{x}_{y}");
-                    og.hideFlags = flags;
-                    og.transform.SetParent(root.transform, false);
-                    og.transform.localPosition = localPos;
-
-                    SpriteRenderer osr = og.AddComponent<SpriteRenderer>();
-                    osr.sprite = over[i];
-                    osr.flipX = (overFlip[i] & 1) != 0;
-                    osr.flipY = (overFlip[i] & 2) != 0;
-                    osr.sortingLayerName = sortingLayerName;
-                    osr.sortingOrder = sortingOrder + 1;
-                    if (waveMaterial != null) osr.sharedMaterial = waveMaterial;
-                }
-            }
-        }
-    }
-
     // ===================== CLEAR =====================
 
     [ContextMenu("Clear Ground")]
     public void Clear()
     {
         HasGenerated = false;
-        waterMask = null;
-        shoreField = null;
-        WaterCells = new RectInt(0, 0, 0, 0);
         ShoreCellCount = 0;
+        waterReady = false;
+        streamDirty = false;
+        lastCenter = new Vector2Int(int.MinValue, int.MinValue);
+
+        foreach (Chunk ch in chunks.Values)
+            foreach (Object o in ch.assets) DestroyObj(o);
+        chunks.Clear();
 
         for (int i = transform.childCount - 1; i >= 0; i--)
         {
@@ -1845,25 +1542,24 @@ public class Ground_Generator_Zone : MonoBehaviour
                 DestroyObj(c.gameObject);
             }
         }
+        rootGO = null;
+        rootT = null;
+        gridComp = null;
+        groundTm = null;
+        waterTm = null;
 
-        if (overlayGO != null)
-        {
-            overlayGO.name = OverlayName + "_old";
-            DestroyObj(overlayGO);
-            overlayGO = null;
-        }
+        foreach (Tile t in sharedTiles.Values) DestroyObj(t);
+        sharedTiles.Clear();
 
-        foreach (Tile t in createdTiles) DestroyObj(t);
-        createdTiles.Clear();
-        ClearComposites();
+        foreach (Object o in createdAssets) DestroyObj(o);
+        createdAssets.Clear();
+        composites.Clear();
+        shoreSources.Clear();
+        waveMaterial = null;
+        waterSubs = null;
 
-        if (tilemap != null)
-        {
-            int w = Mathf.Max(5, gridWidth);
-            int h = Mathf.Max(5, gridHeight);
-            Vector3Int start = tilemap.WorldToCell(transform.position) + (centerOnThis ? new Vector3Int(-w / 2, -h / 2, 0) : Vector3Int.zero);
-            tilemap.SetTilesBlock(new BoundsInt(start.x, start.y, 0, w, h, 1), new TileBase[w * h]);
-        }
+        islands.Clear();
+        edges.Clear();
     }
 
     private static void DestroyObj(Object o)
@@ -1877,10 +1573,7 @@ public class Ground_Generator_Zone : MonoBehaviour
 
     private void OnValidate()
     {
-        if (gridWidth < 5) gridWidth = 5;
-        if (gridHeight < 5) gridHeight = 5;
-        if (maxSizeFraction < minSizeFraction) maxSizeFraction = minSizeFraction;
-        if (maxWaterZoneFraction < minWaterZoneFraction) maxWaterZoneFraction = minWaterZoneFraction;
+        if (maxIslandRadius < minIslandRadius) maxIslandRadius = minIslandRadius;
         if (waterPixelsPerUnit < 1f) waterPixelsPerUnit = 1f;
 
 #if UNITY_EDITOR
@@ -1907,6 +1600,7 @@ public class Ground_Generator_Zone : MonoBehaviour
 
         grass = LoadVariants(new[] { sheetGrass, sheetGrass2 }, grass, force);
         sand = LoadVariants(new[] { sheetSand }, sand, force);
+        pathTiles = LoadVariants(new[] { sheetPath }, pathTiles, force);
 
         if (sheetTransition != null)
         {
@@ -1937,7 +1631,6 @@ public class Ground_Generator_Zone : MonoBehaviour
             .ToArray();
     }
 
-    /// <summary>Muat variasi dari 1-2 sheet (null diabaikan, tanpa duplikat), digabung jadi satu daftar.</summary>
     private List<WeightedSprite> LoadVariants(Texture2D[] sheetsIn, List<WeightedSprite> current, bool force)
     {
         List<Texture2D> sheets = new List<Texture2D>();
@@ -1947,7 +1640,6 @@ public class Ground_Generator_Zone : MonoBehaviour
 
         List<string> paths = sheets.Select(s => UnityEditor.AssetDatabase.GetAssetPath(s)).ToList();
 
-        // Lewati kalau variasi sudah persis berasal dari sheet-sheet ini
         if (!force && current != null && current.Count > 0 &&
             current.All(v => v != null && v.sprite != null && paths.Contains(UnityEditor.AssetDatabase.GetAssetPath(v.sprite))) &&
             paths.All(p => current.Any(v => v != null && v.sprite != null && UnityEditor.AssetDatabase.GetAssetPath(v.sprite) == p)))
@@ -1966,13 +1658,11 @@ public class Ground_Generator_Zone : MonoBehaviour
         }
         if (perSheet.Count == 0) return current;
 
-        // Pertahankan persentase lama untuk sprite bernama sama
         Dictionary<string, float> old = new Dictionary<string, float>();
         if (current != null)
             foreach (WeightedSprite v in current)
                 if (v != null && v.sprite != null && !old.ContainsKey(v.sprite.name)) old[v.sprite.name] = v.percent;
 
-        // Default: tiap sheet dapat jatah sama rata; di dalam sheet, sprite pertama 40% dari jatah, sisanya berbagi 60%
         float sheetShare = 100f / perSheet.Count;
         List<WeightedSprite> result = new List<WeightedSprite>();
         foreach (Sprite[] loaded in perSheet)
