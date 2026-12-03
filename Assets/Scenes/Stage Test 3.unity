@@ -705,7 +705,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   maxHunger: 100
-  decayPerSecond: 1
+  decayPerSecond: 0.25
   starveDamage: 2
   starveInterval: 2
   onHungerChanged:
@@ -724,7 +724,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   maxThirst: 100
-  decayPerSecond: 2
+  decayPerSecond: 0.5
   dehydrationDamage: 10
   dehydrationInterval: 2.5
   onThirstChanged:
@@ -757,7 +757,7 @@ MonoBehaviour:
   stopDistance: 0.7
   landSquash: 0.25
   normalDamage: 1
-  stunnedDamage: 2
+  stunnedDamage: 10
   fallbackGap: 0.45
   cooldown: 0.6
   attackHold: 0.4
@@ -1947,7 +1947,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   maxThirst: 100
-  decayPerSecond: 0.4
+  decayPerSecond: 0.5
   dehydrationDamage: 2
   dehydrationInterval: 2.5
   onThirstChanged:
@@ -1966,7 +1966,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   maxHunger: 100
-  decayPerSecond: 0.3
+  decayPerSecond: 1
   starveDamage: 2
   starveInterval: 2
   onHungerChanged:
@@ -1989,6 +1989,19 @@ MonoBehaviour:
   flashColor: {r: 1, g: 0.35, b: 0.35, a: 1}
   flashDuration: 0.12
   disableOnDeath: []
+  autoDisableMovementAndCombat: 1
+  deathVfxPrefab: {fileID: 5985634496115995773, guid: 463cf9f7af4680240898f6aeba3fe3e6, type: 3}
+  deathVfxOffset: {x: 0, y: 0.3}
+  deathVfxScale: 1
+  deathVfxLifetime: 2
+  vfxFollowSorting: 1
+  vfxSortingOffset: 1
+  deathSfx: {fileID: 0}
+  deathSfxVolume: 1
+  deathSfxPitchRandom: 0.05
+  hideOnDeath: 1
+  hideDelay: 0
+  destroyInsteadOfDeactivate: 0
   onHealthChanged:
     m_PersistentCalls:
       m_Calls: []
@@ -2248,6 +2261,7 @@ GameObject:
   - component: {fileID: 1034817703}
   - component: {fileID: 1034817702}
   - component: {fileID: 1034817704}
+  - component: {fileID: 1034817705}
   m_Layer: 0
   m_Name: UI
   m_TagString: Untagged
@@ -2344,6 +2358,49 @@ MonoBehaviour:
   woodTileScale: 1
   woodTextureAlpha: 1
   iconScaleMultiplier: 2
+--- !u!114 &1034817705
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1034817701}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 240b5c8b587500e498275159f2e9f99b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  zone: {fileID: 0}
+  player: {fileID: 0}
+  uiScale: 1.6
+  mapSize: {x: 150, y: 150}
+  margin: {x: 12, y: 12}
+  framePadding: 5
+  sortingOrder: 45
+  pixelsPerCell: 3
+  smoothFilter: 1
+  infiniteViewCells: 48
+  infiniteRebuildMove: 8
+  frameColor: {r: 0.17, g: 0.11, b: 0.06, a: 0.95}
+  frameOutline: {r: 0.05, g: 0.03, b: 0.02, a: 1}
+  grassColor: {r: 0.36, g: 0.62, b: 0.27, a: 1}
+  sandColor: {r: 0.9, g: 0.8, b: 0.55, a: 1}
+  waterColor: {r: 0.2, g: 0.47, b: 0.72, a: 1}
+  playerColor: {r: 1, g: 1, b: 1, a: 1}
+  monkeyColor: {r: 1, g: 0.62, b: 0.2, a: 1}
+  zombieColor: {r: 0.92, g: 0.22, b: 0.2, a: 1}
+  crateColor: {r: 0.72, g: 0.48, b: 0.25, a: 1}
+  goldenCrateColor: {r: 1, g: 0.84, b: 0.15, a: 1}
+  playerSize: 9
+  monkeySize: 7
+  zombieSize: 6
+  crateSize: 6
+  goldenNameContains: gold
+  markerOutline: 1
+  scanInterval: 0.25
+  mapCheckInterval: 0.25
+  hideWhenMenuOpen: 0
+  toggleKey: 109
 --- !u!1 &1080058331
 GameObject:
   m_ObjectHideFlags: 0
@@ -2998,7 +3055,6 @@ SceneRoots:
   - {fileID: 2130916309}
   - {fileID: 1651462791}
   - {fileID: 858066491}
-  - {fileID: 1034817703}
   - {fileID: 1198765608}
   - {fileID: 1367674927}
   - {fileID: 735012816}
@@ -3006,3 +3062,4 @@ SceneRoots:
   - {fileID: 610997061}
   - {fileID: 965134514}
   - {fileID: 1080058334}
+  - {fileID: 1034817703}

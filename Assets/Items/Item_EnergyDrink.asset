@@ -13,13 +13,16 @@ MonoBehaviour:
   m_Name: Item_EnergyDrink
   m_EditorClassIdentifier: 
   itemName: Energy Drink
-  description: Makanan.
+  description: A powerful energy drink that quickly replenishes hydration and revitalizes
+    the player.
   icon: {fileID: 21300000, guid: 67338b68bd005d247ae932630a1a8632, type: 3}
   color: {r: 0.11320752, g: 0.044106822, b: 0, a: 1}
   type: 1
   maxStack: 5
   hungerRestore: 0
-  thirstRestore: 25
+  thirstRestore: 40
   healAmount: 0
+  powerFruit: 0
+  powerDuration: 0
   useSfx: {fileID: 0}
   sfxVolume: 1

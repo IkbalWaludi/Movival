@@ -8,9 +8,12 @@ EditorBuildSettings:
   - enabled: 0
     path: Assets/Scenes/Prototype Scene/SampleScene.unity
     guid: 8c9cfa26abfee488c85f1582747f6a02
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/Stage Test.unity
     guid: 79812e99f00b17842bd9c5d3be905b25
+  - enabled: 1
+    path: Assets/Scenes/Stage Test 3.unity
+    guid: b6ad9860884fb9d49916040f2faa0000
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
   m_UseUCBPForAssetBundles: 0

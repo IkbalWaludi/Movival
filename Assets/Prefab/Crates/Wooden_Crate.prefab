@@ -281,7 +281,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   goldenCrate: 0
-  lootChancePercent: 25
+  lootChancePercent: 100
   countOptions:
   - amount: 1
     percent: 75
@@ -338,8 +338,8 @@ MonoBehaviour:
     shadowAlpha: 0.35
     shadowWidth: 0.9
     sortingOrderOffset: 3
-  infoPersentaseEfektif: "Ada isi: 25%   |   Kosong: 75%\r\n\r\nJumlah item (kalau
-    ada isi):\r\n  1 item: 75%\r\n  2 item: 25%\r\nRata-rata per crate: 0.31 item\r\n\r\nItem
+  infoPersentaseEfektif: "Ada isi: 100%   |   Kosong: 0%\r\n\r\nJumlah item (kalau
+    ada isi):\r\n  1 item: 75%\r\n  2 item: 25%\r\nRata-rata per crate: 1.25 item\r\n\r\nItem
     yang keluar:\r\n  Apple: 7.1%\r\n  Banana: 7.1%\r\n  Meat: 7.1%\r\n  Cake: 7.1%\r\n 
     Meat: 7.1%\r\n  Coffee: 7.1%\r\n  Energy Drink: 7.1%\r\n  Ice Cream: 7.1%\r\n 
     Meat: 7.1%\r\n  Milk: 7.1%\r\n  Rice: 7.1%\r\n  Soda: 7.1%\r\n  Water: 14.3%"

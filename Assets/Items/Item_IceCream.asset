@@ -13,13 +13,16 @@ MonoBehaviour:
   m_Name: Item_IceCream
   m_EditorClassIdentifier: 
   itemName: Ice Cream
-  description: Makanan.
+  description: A refreshing frozen dessert that satisfies hunger and helps cool down
+    the player.
   icon: {fileID: 21300000, guid: 91ca5795239376f42870462bd86e3751, type: 3}
   color: {r: 1, g: 0.6123521, b: 0.5801887, a: 1}
   type: 0
   maxStack: 5
-  hungerRestore: 10
-  thirstRestore: 10
+  hungerRestore: 30
+  thirstRestore: 25
   healAmount: 0
+  powerFruit: 0
+  powerDuration: 0
   useSfx: {fileID: 0}
   sfxVolume: 1

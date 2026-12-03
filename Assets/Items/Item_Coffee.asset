@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: Item_Coffee
   m_EditorClassIdentifier: 
   itemName: Coffee
-  description: Makanan.
+  description: A warm and energizing drink that helps restore hydration.
   icon: {fileID: 21300000, guid: 89e9b3326b926e543b7d954b64d2ab58, type: 3}
   color: {r: 0.6132076, g: 0.4288281, b: 0.30949628, a: 1}
   type: 1
@@ -21,5 +21,7 @@ MonoBehaviour:
   hungerRestore: 0
   thirstRestore: 25
   healAmount: 0
+  powerFruit: 0
+  powerDuration: 0
   useSfx: {fileID: 0}
   sfxVolume: 1
