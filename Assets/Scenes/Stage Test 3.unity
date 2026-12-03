@@ -242,6 +242,8 @@ MonoBehaviour:
   normalizeDiagonal: 1
   useEightDirections: 1
   canMove: 1
+  useMapBlocking: 1
+  freezeAnimWhenBlocked: 1
   startFacing: 0
   idle:
     front:
@@ -2518,7 +2520,14 @@ MonoBehaviour:
   groundTilemap: {fileID: 604434873}
   manualCenter: {x: 0, y: 0}
   manualSize: {x: 30, y: 20}
-  walkInset: 1
+  walkInset: 0
+  blockWater: 1
+  waterBlockAlpha: 0.5
+  waterCheckOffset: {x: 0, y: 0}
+  blockMapBounds: 0
+  slideAlongWater: 1
+  blockedRatio: 0.9
+  drawWaterGizmo: 1
 --- !u!4 &1367674927
 Transform:
   m_ObjectHideFlags: 0
@@ -2805,7 +2814,7 @@ MonoBehaviour:
   - {fileID: 2016536430, guid: f40ab561a14536a41989179f378fe82d, type: 3}
   - {fileID: -349185440, guid: f40ab561a14536a41989179f378fe82d, type: 3}
   gridWidth: 25
-  gridHeight: 50
+  gridHeight: 25
   centerOnThis: 1
   placement: 0
   minSizeFraction: 0.3
@@ -2822,6 +2831,9 @@ MonoBehaviour:
   sandMargin: 2
   beachVariation: 2
   mirrorWaterRepeat: 1
+  keepWaterAwayFromPlayer: 1
+  playerTransform: {fileID: 0}
+  playerSafeRadius: 3
   enableShoreBlend: 1
   shoreFadeWidth: 1
   shoreFadeCurve: 1
@@ -2830,10 +2842,10 @@ MonoBehaviour:
   waveShader: {fileID: 4800000, guid: d61d6e0752ac4e54585742b8b33768a5, type: 3}
   waveAmplitude: 0.015
   waveFrequency: 1.2
-  waveSpeed: 0.5
+  waveSpeed: 2
   shimmerStrength: 0.08
-  shoreWaveAmount: 0.12
-  waveEdgeFade: 0.12
+  shoreWaveAmount: 0.4
+  waveEdgeFade: 0.4
   seed: 12345
   randomSeedEachPlay: 1
   randomFlip: 0

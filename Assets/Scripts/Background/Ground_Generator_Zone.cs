@@ -10,14 +10,22 @@ using UnityEngine.Tilemaps;
 /// di sisi daratan, jadi urutannya: rumput -> peralihan -> pasir -> air (di ujung map).
 /// Rumput tidak pernah menyentuh air (selalu ada pasir minimal Sand Margin sel di antaranya).
 ///
-/// FITUR BARU - Gradien Pantai (Shore Blend), versi halus:
+/// FITUR - Gradien Pantai (Shore Blend), versi halus:
 /// Garis pantai dihitung sebagai field halus (water mask di-blur Gaussian), BUKAN per tile, jadi tepinya bulat dan
 /// tidak bertangga. Air digambar dengan alpha yang memudar perlahan ke arah pasir (pasir selalu ada di bawahnya),
 /// jadi pasir -> air menyatu seperti blur lembut tanpa garis tajam.
 ///
-/// FITUR BARU - Efek Gelombang Air (subtle), butuh file Ground_WaterWave.shader:
+/// FITUR - Efek Gelombang Air (subtle), butuh file Ground_WaterWave.shader:
 /// Air digambar di layer sendiri dengan shader yang memberi riak UV halus, kilau lembut, dan garis pantai yang
 /// maju-mundur pelan. Rumput dan pasir tidak ikut bergelombang.
+///
+/// FITUR BARU - Area Aman Player:
+/// Saat generate, air tidak akan dibuat di dekat posisi player (Keep Water Away From Player). Bentuk zona
+/// diundi ulang sampai air jauh dari player, jadi player tidak pernah mulai di dalam air.
+///
+/// FITUR BARU - Deteksi garis pantai halus:
+/// WaterAlphaAtCell(cx, cy) memberi alpha air di titik mana pun (sama persis dengan yang digambar), dipakai
+/// Map_Bounds supaya player berhenti tepat di transisi pasir -> air.
 ///
 /// Butuh sprite sheet:
 ///  - Rumput    : di-slice 3 x 3 (variasi dipilih acak sesuai persentase)
@@ -105,6 +113,14 @@ public class Ground_Generator_Zone : MonoBehaviour
     [Range(0f, 6f)] public float beachVariation = 2f;
     [Tooltip("Kalau zona air lebih besar dari gambar (6 x 5 sel), gambar diulang dengan dicerminkan supaya sambungannya mulus. Matikan kalau gambar air memang tileable.")]
     public bool mirrorWaterRepeat = true;
+
+    [Header("Area Aman Player (tanpa air saat mulai)")]
+    [Tooltip("Air tidak dibuat di dekat player. Bentuk laut diundi ulang sampai air jauh dari posisi player saat generate.")]
+    public bool keepWaterAwayFromPlayer = true;
+    [Tooltip("Transform player. Kosong = dicari otomatis (komponen Player_Movement di scene).")]
+    public Transform playerTransform;
+    [Tooltip("Jarak aman dari player ke air (dalam sel). Sudah ditambah otomatis dengan lebar gradien pantai.")]
+    [Range(0f, 12f)] public float playerSafeRadius = 3f;
 
     [Header("Gradien Pantai (pasir <-> air, halus seperti blur)")]
     [Tooltip("Air memudar halus ke pasir. Garis pantai dibulatkan otomatis (tidak bertangga per tile).")]
@@ -195,6 +211,10 @@ public class Ground_Generator_Zone : MonoBehaviour
     private bool[] waterMask;  // hanya air
     private int maskW, maskH;
 
+    // Field air halus (hasil blur) dari generate terakhir, dipakai juga untuk deteksi garis pantai
+    private float[] shoreField;
+    private int shoreFieldS;
+
     // Potongan gambar air (dibuat saat runtime dari satu texture)
     private Sprite[] waterSubs;
     private int waterCols, waterRows;
@@ -239,6 +259,35 @@ public class Ground_Generator_Zone : MonoBehaviour
         return waterMask[x + y * maskW];
     }
 
+    /// <summary>
+    /// Alpha air (0 = pasir, 1 = air penuh) di titik (cx, cy) dalam satuan sel, kontinu (0,0 = pojok kiri-bawah map).
+    /// Nilainya sama persis dengan alpha air yang digambar (gradien pantai), jadi alpha 0.5 = garis pantai yang terlihat.
+    /// Kalau gradien pantai mati, nilainya 0 atau 1 sesuai sel air. 0 di luar map atau kalau tidak ada air.
+    /// </summary>
+    public float WaterAlphaAtCell(float cx, float cy)
+    {
+        if (waterMask == null || cx < 0f || cy < 0f || cx >= maskW || cy >= maskH) return 0f;
+
+        if (shoreField == null)
+            return waterMask[Mathf.FloorToInt(cx) + Mathf.FloorToInt(cy) * maskW] ? 1f : 0f;
+
+        int S = shoreFieldS;
+        int fw = maskW * S, fh = maskH * S;
+
+        float fx = cx * S - 0.5f;
+        float fy = cy * S - 0.5f;
+        int x0 = Mathf.FloorToInt(fx), y0 = Mathf.FloorToInt(fy);
+        float tx = fx - x0, ty = fy - y0;
+
+        int x0c = Mathf.Clamp(x0, 0, fw - 1), x1c = Mathf.Clamp(x0 + 1, 0, fw - 1);
+        int row0 = Mathf.Clamp(y0, 0, fh - 1) * fw;
+        int row1 = Mathf.Clamp(y0 + 1, 0, fh - 1) * fw;
+
+        float v0 = Mathf.Lerp(shoreField[row0 + x0c], shoreField[row0 + x1c], tx);
+        float v1 = Mathf.Lerp(shoreField[row1 + x0c], shoreField[row1 + x1c], tx);
+        return ShoreAlpha(Mathf.Lerp(v0, v1, ty));
+    }
+
     private void Start()
     {
         if (!generateOnStart) return;
@@ -275,21 +324,41 @@ public class Ground_Generator_Zone : MonoBehaviour
         if (WaterActive && placement == SandPlacement.Center)
             Debug.Log("[Ground_Generator_Zone] Zona air aktif, jadi laut tidak bisa di tengah map (harus di ujung map). Placement Center dipakai sebagai Side.", this);
 
-        // Bentuk zona (pasir + air) lalu air di dalamnya. Kalau air kurang besar, bentuk diundi ulang beberapa kali.
+        // Posisi player (dalam sel) supaya air tidak dibuat di dekatnya
+        Vector2 spawn = Vector2.zero;
+        bool hasSpawn = WaterActive && keepWaterAwayFromPlayer && TryGetPlayerCell(w, h, out spawn);
+        float safeRadius = playerSafeRadius + (enableShoreBlend ? shoreFadeWidth * 0.5f : 0f);
+
+        // Bentuk zona (pasir + air) lalu air di dalamnya. Kalau air kurang besar atau terlalu dekat player, bentuk diundi ulang.
         bool[] mask = null;
         bool[] water = null;
-        int attempts = WaterActive ? 10 : 1;
+        bool rejectedBySpawn = false;
+        int attempts = WaterActive ? (hasSpawn ? 40 : 10) : 1;
         for (int a = 0; a < attempts; a++)
         {
             mask = shape == ShapeStyle.Rectangle ? RectMask(w, h, rng) : NaturalMask(w, h, rng);
             if (!WaterActive) break;
             water = BuildWater(mask, w, h, rng);
-            if (water != null) break;
+            if (water == null) continue;
+
+            if (hasSpawn && WaterNearPoint(water, w, h, spawn, safeRadius))
+            {
+                rejectedBySpawn = true;
+                water = null;
+                continue;
+            }
+            break;
         }
 
         if (WaterActive && water == null)
-            Debug.LogWarning("[Ground_Generator_Zone] Zona air tidak dibuat: zona terlalu kecil atau tidak menempel ke tepi map. " +
-                             "Naikkan 'Min Water Zone Fraction', kecilkan 'Sand Margin', atau perbesar map.", this);
+        {
+            if (rejectedBySpawn)
+                Debug.LogWarning("[Ground_Generator_Zone] Zona air tidak dibuat: semua bentuk laut terlalu dekat dengan player. " +
+                                 "Kecilkan 'Player Safe Radius', perbesar map, atau pindahkan player.", this);
+            else
+                Debug.LogWarning("[Ground_Generator_Zone] Zona air tidak dibuat: zona terlalu kecil atau tidak menempel ke tepi map. " +
+                                 "Naikkan 'Min Water Zone Fraction', kecilkan 'Sand Margin', atau perbesar map.", this);
+        }
 
         if (water != null && !PrepareWater(tileSize)) water = null;
 
@@ -434,6 +503,61 @@ public class Ground_Generator_Zone : MonoBehaviour
             Debug.LogWarning("[Ground_Generator_Zone] 'Enable Water' aktif tapi 'Sheet Water' kosong. Map dibuat tanpa air.", this);
 
         return true;
+    }
+
+    // ---------- Area aman player ----------
+
+    /// <summary>
+    /// Posisi player dalam satuan sel (kontinu, 0,0 = pojok kiri-bawah map). False kalau player tidak ketemu
+    /// atau jauh di luar map (lebih dari radius aman dari tepi).
+    /// </summary>
+    private bool TryGetPlayerCell(int w, int h, out Vector2 cell)
+    {
+        cell = Vector2.zero;
+
+        Transform p = playerTransform;
+        if (p == null)
+        {
+#if UNITY_2023_1_OR_NEWER
+            Player_Movement pm = FindFirstObjectByType<Player_Movement>();
+#else
+            Player_Movement pm = FindObjectOfType<Player_Movement>();
+#endif
+            if (pm != null) p = pm.transform;
+        }
+        if (p == null) return false;
+
+        if (!TryGetPlannedRect(out Rect r)) return false;
+        if (r.width <= 0f || r.height <= 0f) return false;
+
+        float cw = r.width / w;
+        float ch = r.height / h;
+        cell = new Vector2((p.position.x - r.xMin) / cw, (p.position.y - r.yMin) / ch);
+
+        float m = playerSafeRadius + 2f;
+        return cell.x > -m && cell.y > -m && cell.x < w + m && cell.y < h + m;
+    }
+
+    /// <summary>True kalau ada sel air yang jaraknya (dari titik tengah sel) kurang dari radius ke titik p (satuan sel).</summary>
+    private static bool WaterNearPoint(bool[] water, int w, int h, Vector2 p, float radius)
+    {
+        float r2 = radius * radius;
+        int x0 = Mathf.Max(0, Mathf.FloorToInt(p.x - radius - 1f));
+        int x1 = Mathf.Min(w - 1, Mathf.CeilToInt(p.x + radius + 1f));
+        int y0 = Mathf.Max(0, Mathf.FloorToInt(p.y - radius - 1f));
+        int y1 = Mathf.Min(h - 1, Mathf.CeilToInt(p.y + radius + 1f));
+
+        for (int y = y0; y <= y1; y++)
+        {
+            for (int x = x0; x <= x1; x++)
+            {
+                if (!water[x + y * w]) continue;
+                float dx = x + 0.5f - p.x;
+                float dy = y + 0.5f - p.y;
+                if (dx * dx + dy * dy <= r2) return true;
+            }
+        }
+        return false;
     }
 
     // ---------- Bentuk zona (mask) ----------
@@ -1012,6 +1136,10 @@ public class Ground_Generator_Zone : MonoBehaviour
         int fw = w * S, fh = h * S;
         float[] field = BuildWaterField(water, w, h, S);
 
+        // Simpan field untuk deteksi garis pantai (WaterAlphaAtCell)
+        shoreField = field;
+        shoreFieldS = S;
+
         int count = 0;
         for (int y = 0; y < h; y++)
         {
@@ -1401,6 +1529,7 @@ public class Ground_Generator_Zone : MonoBehaviour
         createdAssets.Clear();
         composites.Clear();
         shoreSources.Clear();
+        shoreField = null;
         waveMaterial = null;
         waterSubs = null;
     }
@@ -1703,6 +1832,7 @@ public class Ground_Generator_Zone : MonoBehaviour
     {
         HasGenerated = false;
         waterMask = null;
+        shoreField = null;
         WaterCells = new RectInt(0, 0, 0, 0);
         ShoreCellCount = 0;
 

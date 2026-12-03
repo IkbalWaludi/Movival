@@ -1,6 +1,7 @@
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.Serialization;
 #if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
 using UnityEngine.InputSystem;
 #endif
@@ -20,6 +21,11 @@ using UnityEngine.InputSystem;
 /// (tidak ada pergantian frame dan OnRunFrame tidak terpicu, jadi tanpa bunyi langkah di udara).
 /// Sprite selama serangan dipegang Combat_Pose. Begitu SetDashing(false), animasi dimulai ulang
 /// dari frame 0 sesuai status idle / run.
+///
+/// FITUR BARU - Blokir Air (butuh Map_Bounds di scene):
+/// Kalau player berjalan ke arah air, Map_Bounds.ResolveMove menahan posisinya. Player berhenti,
+/// menghadap ke arah air, animasi lari berhenti (jadi idle frame pertama, tidak berganti frame),
+/// dan OnRunFrame tidak terpicu (tanpa bunyi langkah). IsBlocked = true selama ditahan.
 /// </summary>
 public class Player_Movement : MonoBehaviour
 {
@@ -113,6 +119,13 @@ public class Player_Movement : MonoBehaviour
     public bool useEightDirections = true;
     public bool canMove = true;
 
+    [Header("Air & Batas Map")]
+    [Tooltip("Player berhenti di garis pantai dan di tepi batas map (memakai Map_Bounds.ResolveMove). Butuh Map_Bounds di scene.")]
+    [FormerlySerializedAs("blockWater")]
+    public bool useMapBlocking = true;
+    [Tooltip("Saat ditahan air / batas map: animasi dibekukan di idle frame pertama. Matikan kalau mau animasi idle tetap jalan.")]
+    public bool freezeAnimWhenBlocked = true;
+
     [Header("Arah Awal")]
     public Dir startFacing = Dir.Front;
 
@@ -144,10 +157,13 @@ public class Player_Movement : MonoBehaviour
     public bool IsMoving => isMoving;
     public bool IsDashing => dashing;
 
+    /// <summary>True selama player mencoba berjalan tapi ditahan air / batas map (berhenti total).</summary>
+    public bool IsBlocked => blocked;
+
     /// <summary>
     /// Dipanggil setiap frame animasi LARI berganti (parameter = index frame yang baru tampil, mulai dari 0).
     /// Dipakai Player_Footsteps untuk memicu bunyi langkah kaki.
-    /// Tidak terpicu selama SetDashing(true) (lompat / pukul).
+    /// Tidak terpicu selama SetDashing(true) (lompat / pukul) maupun saat ditahan air.
     /// </summary>
     public event System.Action<int> OnRunFrame;
 
@@ -158,6 +174,8 @@ public class Player_Movement : MonoBehaviour
     private Vector2 moveInput;
     private bool isMoving;
     private bool dashing;
+    private bool blocked;
+    private bool frozenShown;
     private Dir facing;
 
     private SpriteAnim currentAnim;
@@ -185,12 +203,14 @@ public class Player_Movement : MonoBehaviour
     private void Update()
     {
         ReadMovement();
+        UpdateBlocked();
         UpdateAnimation();
 
         // Tanpa Rigidbody2D: gerak langsung lewat transform
         if (rb == null && isMoving && !dashing)
         {
-            transform.position += (Vector3)(moveInput * moveSpeed * Time.deltaTime);
+            Vector2 step = FilterMove(transform.position, moveInput * moveSpeed * Time.deltaTime);
+            transform.position += (Vector3)step;
         }
     }
 
@@ -199,7 +219,45 @@ public class Player_Movement : MonoBehaviour
         // Dengan Rigidbody2D: gerak lewat physics
         if (rb != null && isMoving && !dashing)
         {
-            rb.MovePosition(rb.position + moveInput * moveSpeed * Time.fixedDeltaTime);
+            Vector2 step = FilterMove(rb.position, moveInput * moveSpeed * Time.fixedDeltaTime);
+            rb.MovePosition(rb.position + step);
+        }
+    }
+
+    // ===== Blokir air =====
+
+    /// <summary>Kembalikan gerak yang diizinkan (nol kalau ditahan air, bisa sebagian kalau menyusuri pantai).</summary>
+    private Vector2 FilterMove(Vector2 pos, Vector2 delta)
+    {
+        if (!useMapBlocking) return delta;
+
+        Map_Bounds mb = Map_Bounds.Instance;
+        if (mb == null) return delta;
+
+        Vector2 target = mb.ResolveMove(pos, delta, out bool stop);
+        return stop ? Vector2.zero : target - pos;
+    }
+
+    /// <summary>
+    /// Cek apakah gerak frame ini ditahan air. Kalau ya: isMoving dimatikan, jadi animasi lari berhenti
+    /// (arah hadap tetap ke arah air).
+    /// </summary>
+    private void UpdateBlocked()
+    {
+        blocked = false;
+
+        if (!useMapBlocking || dashing || !isMoving) return;
+
+        Map_Bounds mb = Map_Bounds.Instance;
+        if (mb == null) return;
+
+        Vector2 pos = rb != null ? rb.position : (Vector2)transform.position;
+        mb.ResolveMove(pos, moveInput * moveSpeed * Time.deltaTime, out bool stop);
+
+        if (stop)
+        {
+            blocked = true;
+            isMoving = false;
         }
     }
 
@@ -370,6 +428,7 @@ public class Player_Movement : MonoBehaviour
         if (dashing)
         {
             currentAnim = null;
+            frozenShown = false;
             return;
         }
 
@@ -401,6 +460,20 @@ public class Player_Movement : MonoBehaviour
 
         currentFlip = flip;
         ApplyFlip(currentFlip);
+
+        // Ditahan air: animasi berhenti di idle frame pertama (arah hadap tetap mengikuti input)
+        if (blocked && freezeAnimWhenBlocked)
+        {
+            if (!frozenShown)
+            {
+                frameIndex = 0;
+                timer = 0f;
+                ShowFrame();
+                frozenShown = true;
+            }
+            return;
+        }
+        frozenShown = false;
 
         float delay = isMoving ? runFrameDelay : idleFrameDelay;
         timer += Time.deltaTime;
