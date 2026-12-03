@@ -3,14 +3,15 @@ using UnityEngine;
 using UnityEngine.Tilemaps;
 
 /// <summary>
-/// Batas map. Ukurannya diambil langsung dari Ground_Generator, jadi selalu pas dengan tanah.
+/// Batas map. Ukurannya diambil langsung dari generator tanah, jadi selalu pas dengan tanah.
+/// Mendukung Ground_Generator DAN Ground_Generator_Zone.
 /// Tempelkan di GameObject kosong (misalnya "MapBounds"). Hanya boleh ada satu di scene.
 ///
 /// Ada dua persegi:
 /// - GroundRect : seluruh tanah (dipakai untuk batas kamera).
 /// - WalkRect   : area boleh dilalui = GroundRect dikurangi "Walk Inset" (dipakai karakter).
 ///
-/// Batas otomatis diperbarui setiap Ground_Generator selesai generate (termasuk Regenerate).
+/// Batas otomatis diperbarui setiap generator selesai generate (termasuk Regenerate).
 /// </summary>
 [DefaultExecutionOrder(-100)]
 public class Map_Bounds : MonoBehaviour
@@ -21,10 +22,12 @@ public class Map_Bounds : MonoBehaviour
     public enum Source { FromTilemap = 0, Manual = 1, GroundGenerator = 2 }
 
     [Header("Sumber Batas")]
-    [Tooltip("GroundGenerator (disarankan): ukuran persis dari Ground_Generator.\n" +
+    [Tooltip("GroundGenerator (disarankan): ukuran persis dari Ground_Generator atau Ground_Generator_Zone.\n" +
              "FromTilemap: dari isi Tilemap. Manual: pakai angka di bawah.")]
     public Source source = Source.GroundGenerator;
-    [Tooltip("Kosong = dicari otomatis di scene.")]
+    [Tooltip("Ground_Generator_Zone yang dipakai. Kosong = dicari otomatis di scene (diutamakan dibanding Ground_Generator).")]
+    public Ground_Generator_Zone zoneGenerator;
+    [Tooltip("Ground_Generator (versi lama) yang dipakai. Hanya dipakai kalau Zone Generator kosong. Kosong = dicari otomatis.")]
     public Ground_Generator groundGenerator;
     [Tooltip("Hanya untuk Source = FromTilemap. Kosong = Tilemap pertama di scene.")]
     public Tilemap groundTilemap;
@@ -45,8 +48,13 @@ public class Map_Bounds : MonoBehaviour
     /// <summary>Dipanggil setiap batas selesai dihitung (setelah tanah jadi atau Refresh()).</summary>
     public event System.Action BoundsChanged;
 
-    private Ground_Generator gen;        // generator yang sedang didengarkan
-    private Ground_Generator cachedGen;  // hasil pencarian otomatis
+    // Generator yang sedang didengarkan (salah satu saja yang terisi)
+    private Ground_Generator_Zone zone;
+    private Ground_Generator gen;
+
+    // Hasil pencarian otomatis
+    private Ground_Generator_Zone cachedZone;
+    private Ground_Generator cachedGen;
 
     private void Awake()
     {
@@ -60,9 +68,11 @@ public class Map_Bounds : MonoBehaviour
 
         if (source == Source.GroundGenerator)
         {
-            gen = FindGenerator();
-            if (gen != null) gen.Generated += OnGroundGenerated;
-            else Debug.LogWarning("[Map_Bounds] Ground_Generator tidak ditemukan di scene. Memakai ukuran manual.", this);
+            Resolve(out zone, out gen);
+
+            if (zone != null) zone.Generated += OnGroundGenerated;
+            else if (gen != null) gen.Generated += OnGroundGenerated;
+            else Debug.LogWarning("[Map_Bounds] Ground_Generator_Zone / Ground_Generator tidak ditemukan di scene. Memakai ukuran manual.", this);
         }
     }
 
@@ -79,14 +89,14 @@ public class Map_Bounds : MonoBehaviour
         if (source == Source.GroundGenerator)
         {
             // Tanah mungkin sudah jadi sebelum Start ini; kalau belum, event Generated akan memanggil Refresh()
-            if (gen != null && gen.HasGenerated) Refresh();
+            if (GeneratorReady()) Refresh();
 
             for (int i = 0; i < 60 && !IsReady; i++) yield return null;
 
             if (!IsReady)
             {
                 Debug.LogWarning("[Map_Bounds] Tanah belum digenerate. Memakai ukuran manual sementara; " +
-                                 "akan diperbarui otomatis setelah Ground_Generator selesai.", this);
+                                 "akan diperbarui otomatis setelah generator selesai.", this);
                 Refresh();
             }
             yield break;
@@ -109,6 +119,7 @@ public class Map_Bounds : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (zone != null) zone.Generated -= OnGroundGenerated;
         if (gen != null) gen.Generated -= OnGroundGenerated;
         if (Instance == this) Instance = null;
         BoundsChanged = null;
@@ -119,7 +130,7 @@ public class Map_Bounds : MonoBehaviour
         Refresh();
     }
 
-    /// <summary>Hitung ulang batas. Otomatis dipanggil saat Ground_Generator selesai generate.</summary>
+    /// <summary>Hitung ulang batas. Otomatis dipanggil saat generator selesai generate.</summary>
     public void Refresh()
     {
         Rect ground;
@@ -157,6 +168,12 @@ public class Map_Bounds : MonoBehaviour
 
     // ===== Perhitungan =====
 
+    private bool GeneratorReady()
+    {
+        if (zone != null) return zone.HasGenerated;
+        return gen != null && gen.HasGenerated;
+    }
+
     private bool TryGetSourceRect(out Rect rect)
     {
         rect = default;
@@ -164,7 +181,12 @@ public class Map_Bounds : MonoBehaviour
         switch (source)
         {
             case Source.GroundGenerator:
-                if (gen != null && gen.HasGenerated)
+                if (zone != null && zone.HasGenerated)
+                {
+                    rect = zone.GroundWorldRect;
+                    return true;
+                }
+                if (zone == null && gen != null && gen.HasGenerated)
                 {
                     rect = gen.GroundWorldRect;
                     return true;
@@ -179,9 +201,27 @@ public class Map_Bounds : MonoBehaviour
         }
     }
 
-    private Ground_Generator FindGenerator()
+    /// <summary>
+    /// Pilih generator: Zone Generator yang diisi, lalu Ground Generator yang diisi,
+    /// lalu cari otomatis (Zone dulu, baru yang lama).
+    /// </summary>
+    private void Resolve(out Ground_Generator_Zone z, out Ground_Generator g)
     {
-        if (groundGenerator != null) return groundGenerator;
+        z = null;
+        g = null;
+
+        if (zoneGenerator != null) { z = zoneGenerator; return; }
+        if (groundGenerator != null) { g = groundGenerator; return; }
+
+        if (cachedZone == null)
+        {
+#if UNITY_2023_1_OR_NEWER
+            cachedZone = FindFirstObjectByType<Ground_Generator_Zone>();
+#else
+            cachedZone = FindObjectOfType<Ground_Generator_Zone>();
+#endif
+        }
+        if (cachedZone != null) { z = cachedZone; return; }
 
         if (cachedGen == null)
         {
@@ -191,15 +231,17 @@ public class Map_Bounds : MonoBehaviour
             cachedGen = FindObjectOfType<Ground_Generator>();
 #endif
         }
-        return cachedGen;
+        g = cachedGen;
     }
 
-    /// <summary>Persegi untuk preview / sebelum tanah siap: rencana tanah dari Ground_Generator, atau manual.</summary>
+    /// <summary>Persegi untuk preview / sebelum tanah siap: rencana tanah dari generator, atau manual.</summary>
     private Rect PreviewRect()
     {
         if (source == Source.GroundGenerator)
         {
-            Ground_Generator g = FindGenerator();
+            Resolve(out Ground_Generator_Zone z, out Ground_Generator g);
+
+            if (z != null && z.TryGetPlannedRect(out Rect plannedZone)) return plannedZone;
             if (g != null && g.TryGetPlannedRect(out Rect planned)) return planned;
         }
         return ManualRect();
