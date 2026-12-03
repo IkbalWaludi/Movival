@@ -1,7 +1,17 @@
+using System.Collections.Generic;
 using UnityEngine;
 
-// Memunculkan zombie secara acak di sekitar player (di luar layar kamera).
-// Pasang di GameObject kosong, isi Zombie Prefabs.
+/// <summary>
+/// Spawn zombie PER PULAU. Saat sebuah pulau pertama kali aktif (Island_Tracker), jumlah zombie diundi
+/// antara Min dan Max Zombies Per Island lalu ditaruh di dalam pulau itu.
+///
+/// Beda dengan versi lama: tidak ada lagi spawn berkala di sekitar player (Spawn Interval, Max Alive, dst dihapus).
+/// Zombie yang terlalu jauh dari player dihapus (Despawn Distance) supaya dunia infinite tetap ringan.
+/// Zombie yang dihapus karena jarak TIDAK dihitung sebagai kill dan tidak muncul lagi (pulaunya sudah aktif).
+///
+/// Cara pakai: tempelkan di GameObject kosong, isi Zombie Prefabs. Island_Tracker dibuat otomatis.
+/// Jumlah ikut Run_Manager.ZombieSpawnMult kalau Use Stage Multiplier aktif.
+/// </summary>
 public class Zombie_Spawner : MonoBehaviour
 {
     [Header("Prefab")]
@@ -11,38 +21,65 @@ public class Zombie_Spawner : MonoBehaviour
     public Transform player;                 // kosong = dicari lewat Tag
     public string playerTag = "Player";
 
-    [Header("Waktu & jumlah")]
-    public float spawnInterval = 3f;
-    public float intervalRandom = 1f;        // +/- acak supaya tidak monoton
-    public int spawnPerTick = 1;
-    public int initialCount = 3;             // langsung muncul saat game mulai
-    public int maxAlive = 12;                // batas zombie hidup bersamaan
-    public float maxAliveGrowthPerMinute = 2f;   // batas naik tiap menit (0 = tetap)
+    [Header("Jumlah per Pulau")]
+    [Tooltip("Jumlah zombie minimal di tiap pulau.")]
+    [Min(0)] public int minZombiesPerIsland = 2;
+    [Tooltip("Jumlah zombie maksimal di tiap pulau (termasuk).")]
+    [Min(0)] public int maxZombiesPerIsland = 5;
+    [Tooltip("Kalikan jumlah dengan Run_Manager.ZombieSpawnMult (pengali kesulitan per stage).")]
+    public bool useStageMultiplier = true;
+    [Tooltip("Pulau awal (tempat player mulai) ikut diisi zombie.")]
+    public bool spawnOnStartIsland = true;
 
-    [Header("Posisi spawn")]
-    public float minDistance = 8f;           // jarak minimum dari player
-    public float maxDistance = 12f;
-    public bool spawnOutsideCamera = true;   // paksa muncul di luar layar
+    [Header("Penempatan")]
+    [Tooltip("Jarak minimal dari tepi pulau ke dalam (sel).")]
+    [Min(0.5f)] public float islandEdgeInset = 1.5f;
+    [Tooltip("Jarak minimal dari player (unit), supaya tidak muncul menempel di pulau awal.")]
+    [Min(0f)] public float minPlayerDistance = 6f;
+    [Tooltip("Utamakan titik di luar layar kamera (separuh percobaan pertama). Kalau tidak ada, titik di layar boleh dipakai.")]
+    public bool preferOutsideCamera = true;
     public float cameraMargin = 1.5f;
-    public bool limitToArea = false;         // batasi dalam area (mis. ukuran tanah)
-    public Vector2 areaMin = new Vector2(-50f, -50f);
-    public Vector2 areaMax = new Vector2(50f, 50f);
-    public Transform[] spawnPoints;          // kalau diisi, spawn hanya di titik-titik ini
-    public Transform container;              // induk hasil spawn (opsional, biar Hierarchy rapi)
-    public int maxTries = 10;
+    [Min(1)] public int maxAttempts = 40;
+    public Transform container;              // induk hasil spawn (opsional)
 
-    int alive;
-    float timer;
-    float findTimer;
+    [Header("Despawn")]
+    [Tooltip("Zombie yang lebih jauh dari player dari jarak ini dihapus (unit). 0 = tidak pernah dihapus.")]
+    [Min(0f)] public float despawnDistance = 70f;
+    [Min(0.2f)] public float despawnCheckInterval = 1f;
 
-    void Start()
+    /// <summary>Jumlah zombie yang masih hidup.</summary>
+    public int AliveCount
     {
-        ResolvePlayer();
-        for (int i = 0; i < initialCount; i++) TrySpawn();
-        ResetTimer();
+        get { zombies.RemoveAll(z => z == null); return zombies.Count; }
     }
 
-    void Update()
+    private const int SaltZombie = 2;
+
+    private readonly List<GameObject> zombies = new List<GameObject>();
+    private Island_Tracker tracker;
+    private Camera cam;
+    private float findTimer;
+    private float despawnTimer;
+
+    private void OnValidate()
+    {
+        if (maxZombiesPerIsland < minZombiesPerIsland) maxZombiesPerIsland = minZombiesPerIsland;
+    }
+
+    private void Start()
+    {
+        ResolvePlayer();
+        tracker = Island_Tracker.Ensure();
+        tracker.IslandActivated += OnIslandActivated;
+        despawnTimer = despawnCheckInterval;
+    }
+
+    private void OnDestroy()
+    {
+        if (tracker != null) tracker.IslandActivated -= OnIslandActivated;
+    }
+
+    private void Update()
     {
         if (player == null)
         {
@@ -51,12 +88,24 @@ public class Zombie_Spawner : MonoBehaviour
             return;
         }
 
-        timer -= Time.deltaTime;
-        if (timer > 0f) return;
-        ResetTimer();
+        if (despawnDistance <= 0f) return;
 
-        for (int i = 0; i < spawnPerTick; i++)
-            if (!TrySpawn()) break;
+        despawnTimer -= Time.deltaTime;
+        if (despawnTimer > 0f) return;
+        despawnTimer = despawnCheckInterval;
+
+        float sqr = despawnDistance * despawnDistance;
+        for (int i = zombies.Count - 1; i >= 0; i--)
+        {
+            GameObject z = zombies[i];
+            if (z == null) { zombies.RemoveAt(i); continue; }
+
+            if (((Vector2)z.transform.position - (Vector2)player.position).sqrMagnitude > sqr)
+            {
+                zombies.RemoveAt(i);
+                Destroy(z);
+            }
+        }
     }
 
     void ResolvePlayer()
@@ -66,25 +115,38 @@ public class Zombie_Spawner : MonoBehaviour
         if (go != null) player = go.transform;
     }
 
-    void ResetTimer()
+    // ===================== PER PULAU =====================
+
+    private void OnIslandActivated(Ground_Generator_Zone.IslandInfo isl)
     {
-        timer = Mathf.Max(0.2f, spawnInterval + Random.Range(-intervalRandom, intervalRandom));
+        if (zombiePrefabs == null || zombiePrefabs.Length == 0) return;
+        if (isl.isStart && !spawnOnStartIsland) return;
+
+        ResolvePlayer();
+
+        System.Random rng = Island_Tracker.MakeRng(isl, SaltZombie);
+        int mn = Scale(minZombiesPerIsland);
+        int mx = Mathf.Max(mn, Scale(maxZombiesPerIsland));
+        int target = rng.Next(mn, mx + 1);
+
+        int made = 0;
+        for (int i = 0; i < target; i++)
+            if (SpawnOnIsland(isl, rng)) made++;
+
+        Debug.Log($"[Zombie_Spawner] Pulau ({isl.regionX},{isl.regionY}): {made}/{target} zombie.", this);
     }
 
-    int CurrentMax()
+    private int Scale(int n)
     {
-        return maxAlive + Mathf.FloorToInt(Time.timeSinceLevelLoad / 60f * maxAliveGrowthPerMinute);
+        float mult = useStageMultiplier ? Run_Manager.ZombieSpawnMult : 1f;
+        return Mathf.Max(0, Mathf.RoundToInt(n * mult));
     }
 
-    bool TrySpawn()
+    private bool SpawnOnIsland(Ground_Generator_Zone.IslandInfo isl, System.Random rng)
     {
-        if (zombiePrefabs == null || zombiePrefabs.Length == 0) return false;
-        if (alive >= CurrentMax()) return false;
+        if (!TryGetSpawnPosition(isl, rng, out Vector2 pos)) return false;
 
-        Vector2 pos;
-        if (!TryGetSpawnPosition(out pos)) return false;
-
-        var prefab = zombiePrefabs[Random.Range(0, zombiePrefabs.Length)];
+        GameObject prefab = zombiePrefabs[rng.Next(zombiePrefabs.Length)];
         if (prefab == null) return false;
 
         var go = Instantiate(prefab, new Vector3(pos.x, pos.y, prefab.transform.position.z), Quaternion.identity, container);
@@ -94,71 +156,66 @@ public class Zombie_Spawner : MonoBehaviour
             z.target = player;
             z.Gone += OnZombieGone;
         }
-        alive++;
+        zombies.Add(go);
         return true;
     }
 
     void OnZombieGone(Zombie_Controller z)
     {
-        alive = Mathf.Max(0, alive - 1);
+        if (z != null) zombies.Remove(z.gameObject);
     }
 
-    bool TryGetSpawnPosition(out Vector2 pos)
+    bool TryGetSpawnPosition(Ground_Generator_Zone.IslandInfo isl, System.Random rng, out Vector2 pos)
     {
         pos = Vector2.zero;
 
-        if (spawnPoints != null && spawnPoints.Length > 0)
+        Ground_Generator_Zone zone = tracker != null ? tracker.Zone : null;
+        if (zone == null) return false;
+
+        Map_Bounds mb = Map_Bounds.Instance;
+
+        for (int attempt = 0; attempt < maxAttempts; attempt++)
         {
-            var p = spawnPoints[Random.Range(0, spawnPoints.Length)];
-            if (p == null) return false;
-            pos = p.position;
-            return true;
-        }
+            if (!zone.TryGetIslandPoint(isl.regionX, isl.regionY, rng, islandEdgeInset, out Vector2 p)) continue;
+            if (mb != null && !mb.IsDryLand(p)) continue;
+            if (player != null && Vector2.Distance(p, player.position) < minPlayerDistance) continue;
 
-        if (player == null) return false;
+            // Separuh percobaan pertama: utamakan di luar layar. Sisanya: terima titik mana pun yang valid.
+            if (preferOutsideCamera && attempt < maxAttempts / 2 && OnScreen(p)) continue;
 
-        float minD = minDistance;
-        if (spawnOutsideCamera) minD = Mathf.Max(minD, CameraRadius() + cameraMargin);
-        float maxD = Mathf.Max(maxDistance, minD + 1f);
-
-        for (int i = 0; i < maxTries; i++)
-        {
-            float ang = Random.value * Mathf.PI * 2f;
-            float d = Random.Range(minD, maxD);
-            Vector2 c = (Vector2)player.position + new Vector2(Mathf.Cos(ang), Mathf.Sin(ang)) * d;
-            if (limitToArea && (c.x < areaMin.x || c.x > areaMax.x || c.y < areaMin.y || c.y > areaMax.y))
-                continue;
-            pos = c;
+            pos = p;
             return true;
         }
         return false;
     }
 
-    float CameraRadius()
+    bool OnScreen(Vector2 p)
     {
-        var cam = Camera.main;
-        if (cam == null || !cam.orthographic) return 0f;
-        float h = cam.orthographicSize;
-        float w = h * cam.aspect;
-        return Mathf.Sqrt(w * w + h * h);   // jarak dari tengah layar ke sudut
+        if (cam == null) cam = Camera.main;
+        if (cam == null || !cam.orthographic) return false;
+
+        float halfH = cam.orthographicSize + cameraMargin;
+        float halfW = cam.orthographicSize * cam.aspect + cameraMargin;
+        Vector3 c = cam.transform.position;
+        return Mathf.Abs(p.x - c.x) < halfW && Mathf.Abs(p.y - c.y) < halfH;
     }
 
-    [ContextMenu("Test: spawn 1 zombie")]
-    void TestSpawn() { ResolvePlayer(); TrySpawn(); }
+    [ContextMenu("Test: spawn 1 zombie di pulau player")]
+    void TestSpawn()
+    {
+        ResolvePlayer();
+        tracker = tracker != null ? tracker : Island_Tracker.Ensure();
+        if (player == null || tracker.Zone == null || !tracker.Zone.HasGenerated) return;
+
+        Vector2Int r = tracker.Zone.RegionAtWorld(player.position);
+        if (tracker.Zone.TryGetIslandInfo(r.x, r.y, out Ground_Generator_Zone.IslandInfo isl))
+            SpawnOnIsland(isl, new System.Random());
+    }
 
     void OnDrawGizmosSelected()
     {
-        if (player == null) return;
-        Gizmos.color = Color.green;
-        Gizmos.DrawWireSphere(player.position, minDistance);
-        Gizmos.color = Color.yellow;
-        Gizmos.DrawWireSphere(player.position, maxDistance);
-        if (limitToArea)
-        {
-            Gizmos.color = Color.cyan;
-            Vector3 c = (areaMin + areaMax) / 2f;
-            Vector3 s = areaMax - areaMin;
-            Gizmos.DrawWireCube(c, s);
-        }
+        if (player == null || despawnDistance <= 0f) return;
+        Gizmos.color = new Color(1f, 0.3f, 0.3f, 0.5f);
+        Gizmos.DrawWireSphere(player.position, despawnDistance);
     }
 }

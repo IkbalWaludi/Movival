@@ -26,7 +26,7 @@ using UnityEngine.Tilemaps;
 /// Koordinat sel: sel (0,0) = sel yang kiri-bawahnya ada di posisi GameObject ini. Sel bisa negatif (infinite).
 /// Untuk Map_Bounds pakai WaterAlphaAtWorld(Vector2) / IsWaterAtWorld(Vector2).
 /// </summary>
-public class Ground_Generator_Zone : MonoBehaviour
+public partial class Ground_Generator_Zone : MonoBehaviour
 {
     [System.Serializable]
     public class WeightedSprite
