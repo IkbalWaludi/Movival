@@ -509,7 +509,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 035af7a15e08eef4598b8574345bf2ec, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  maxHealth: 1000
+  maxHealth: 10
   invulnerableTime: 0.5
   flashColor: {r: 1, g: 0.35, b: 0.35, a: 1}
   flashDuration: 0.12
@@ -705,7 +705,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   maxHunger: 100
-  decayPerSecond: 0.25
+  decayPerSecond: 0.125
   starveDamage: 2
   starveInterval: 2
   onHungerChanged:
@@ -724,7 +724,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   maxThirst: 100
-  decayPerSecond: 0.5
+  decayPerSecond: 0.25
   dehydrationDamage: 10
   dehydrationInterval: 2.5
   onThirstChanged:
@@ -1947,7 +1947,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   maxThirst: 100
-  decayPerSecond: 0.5
+  decayPerSecond: 0.25
   dehydrationDamage: 2
   dehydrationInterval: 2.5
   onThirstChanged:
@@ -1966,7 +1966,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   maxHunger: 100
-  decayPerSecond: 1
+  decayPerSecond: 0.5
   starveDamage: 2
   starveInterval: 2
   onHungerChanged:
@@ -2311,12 +2311,8 @@ MonoBehaviour:
   statBarSpacing: 4.5
   autoOrbitToggleX: -362
   autoOrbitToggleY: 16
-  iconEncyclopedia: {fileID: 21300000, guid: cf4ba69482c7a624a9332f594336d9bb, type: 3}
-  iconEnemy: {fileID: 21300000, guid: c2c6063315d6f4941a1c47485d744f0c, type: 3}
-  iconLeaderboard: {fileID: 21300000, guid: 430aa7dd92214524686a4faa66a37afe, type: 3}
-  iconMap: {fileID: 21300000, guid: 45ca417fe18ca384eba57daf8c28c3b0, type: 3}
-  iconMedals: {fileID: 21300000, guid: 99ed6dd3770c532488bc56c4aa456555, type: 3}
   iconOptions: {fileID: 0}
+  iconLog: {fileID: 0}
   pickupFlyTime: 0.5
   pickupArcHeight: 30
   pickupEndScale: 0.6
@@ -2491,6 +2487,7 @@ MonoBehaviour:
   endDelay: 1.2
   randomSeedEachRun: 1
   fixedSeed: 12345
+  saveRunToLog: 1
   playerHealth: {fileID: 317271931}
   exp: {fileID: 317271941}
   upgrades: {fileID: 965134512}

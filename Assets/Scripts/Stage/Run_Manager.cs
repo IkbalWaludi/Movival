@@ -17,6 +17,7 @@ public enum Run_State
 /// -> next stage. Final stage complete = Won. Player dies = Lost.
 /// Restart = reload the scene (all scene state is reset).
 /// Execution order -1000 so the seed is set before Ground_Generator / spawners use Random.
+/// v3.5.24: every finished run (Won / Lost) is saved to Run_Log (shown in Menu > Log).
 /// </summary>
 [DefaultExecutionOrder(-1000)]
 public class Run_Manager : MonoBehaviour
@@ -38,6 +39,10 @@ public class Run_Manager : MonoBehaviour
     [Tooltip("Enabled = new seed each run. Disabled = always use Fixed Seed (for debugging).")]
     public bool randomSeedEachRun = true;
     public int fixedSeed = 12345;
+
+    [Header("Run Log")]
+    [Tooltip("Save every finished run (Won / Lost) to the Log shown in Menu > Log.")]
+    public bool saveRunToLog = true;
 
     [Header("References (empty = found automatically)")]
     public Player_Health playerHealth;
@@ -220,6 +225,7 @@ public class Run_Manager : MonoBehaviour
         State = result;
         if (routine != null) { StopCoroutine(routine); routine = null; }
         SaveRecords(result);
+        SaveToLog(result);
         StartCoroutine(EndRoutine(result));
     }
 
@@ -237,6 +243,13 @@ public class Run_Manager : MonoBehaviour
         if (IsNewBest) PlayerPrefs.SetInt(BestStageKey, reached);
         if (result == Run_State.Won) PlayerPrefs.SetInt(WinsKey, Wins + 1);
         PlayerPrefs.Save();
+    }
+
+    /// <summary>Add this finished run to the Log (Menu > Log). Called once from End().</summary>
+    void SaveToLog(Run_State result)
+    {
+        if (!saveRunToLog) return;
+        Run_Log.Record(result == Run_State.Won, StageReached, StageCount, RunTime, TotalKills, Level, Seed);
     }
 
     /// <summary>Stage reached in this run (1-based).</summary>
@@ -264,4 +277,7 @@ public class Run_Manager : MonoBehaviour
         PlayerPrefs.DeleteKey(BestStageKey);
         PlayerPrefs.DeleteKey(WinsKey);
     }
+
+    [ContextMenu("Test: clear run log")]
+    void TestClearLog() { Run_Log.Clear(); }
 }

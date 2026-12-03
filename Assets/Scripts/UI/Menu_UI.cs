@@ -22,6 +22,8 @@ public class ItemEntry
 /// Styled to match the HTML "Game UI" (1200x675 canvas, Fredoka font, wooden panels).
 /// Requires UI_Style.cs.
 /// All three modal tabs share the same fixed window size (UI_Style.MainModalSize).
+/// v3.5.24: tab Menu now has only two pages: Options (audio sliders via Audio_Manager) and
+/// Log (finished runs from Run_Log, deletable; see Log_Page.cs).
 /// </summary>
 public class Menu_UI : MonoBehaviour
 {
@@ -57,7 +59,7 @@ public class Menu_UI : MonoBehaviour
     public Sprite iconThirst;
     [Min(8f)] public float statIconSize = 16f;
     [Min(0f)] public float statIconGap = 6f;
-    
+
     [Header("Stat Bar Icons X-Offset (Manual Adjust)")]
     [Tooltip("Geser ikon Health secara horizontal (+ = kanan, - = kiri)")]
     public float statIconOffsetHealth = 0f;
@@ -68,7 +70,7 @@ public class Menu_UI : MonoBehaviour
 
     [Header("Stat Bar Layout")]
     [Tooltip("Jarak vertikal antar stat bar. Perkecil untuk mendekatkan bar, perbesar jika ikon bertumpuk.")]
-    public float statBarSpacing = 6f; 
+    public float statBarSpacing = 6f;
 
     [Header("Auto Orbit Toggle")]
     [Tooltip("Posisi toggle Auto Orbit dari pojok KANAN BAWAH canvas (tepi kanan toggle). " +
@@ -77,8 +79,9 @@ public class Menu_UI : MonoBehaviour
     [Tooltip("Jarak toggle Auto Orbit dari bawah layar (+ = naik).")]
     public float autoOrbitToggleY = 16f;
 
-    [Header("Menu Page Icons")]
-    public Sprite iconEncyclopedia, iconEnemy, iconLeaderboard, iconMap, iconMedals, iconOptions;
+    [Header("Menu Page Icons (v3.5.24: only Options and Log)")]
+    public Sprite iconOptions;
+    public Sprite iconLog;
 
     [Header("Item Pickup Effect")]
     [Min(0.1f)] public float pickupFlyTime = 0.5f;
@@ -113,6 +116,10 @@ public class Menu_UI : MonoBehaviour
     int selectedSlot = -1;
     string menuPage = null;
 
+    // names of the menu pages (v3.5.24)
+    const string PageOptions = "Options";
+    const string PageLog = "Log";
+
     public static bool IsOpen { get; private set; }
     public static Menu_UI Instance { get; private set; }
     public float StatBarWidth { get { return StatBarW; } }
@@ -124,7 +131,7 @@ public class Menu_UI : MonoBehaviour
 
     RectTransform backpackBtn, backpackIcon;
     float punchStart = -10f;
-    
+
     Sprite barGradientSprite;
 
     class QuickSlotView { public GameObject baseVisual; public Image itemIcon; public TextMeshProUGUI count; }
@@ -314,12 +321,12 @@ public class Menu_UI : MonoBehaviour
     void AddHud(Transform parent, Sprite s, string letter, Tab target)
     {
         var b = Box(parent, target + "Btn", W(0.06f), W(0.10f), 6);
-        b.rectTransform.sizeDelta = new Vector2(44f, 44f); 
+        b.rectTransform.sizeDelta = new Vector2(44f, 44f);
         var icon = R("Ico", b.transform); Stretch(icon);
         if (target == Tab.Backpack) { backpackBtn = b.rectTransform; backpackIcon = icon; }
-        
+
         Ico(icon, s, letter, 4f, 20f, cText);
-        
+
         Hoverable(b, W(0.12f), W(0.20f), 0.95f);
         Click(b, () => OpenModal(target));
     }
@@ -352,8 +359,8 @@ public class Menu_UI : MonoBehaviour
 
     void BuildStatBars()
     {
-        float step = StatBarH + statBarSpacing; 
-        
+        float step = StatBarH + statBarSpacing;
+
         thirstFill = BuildStatBar("ThirstBar", cBlue, StatBase, iconThirst, statIconOffsetThirst);
         hungerFill = BuildStatBar("HungerBar", cOrange, StatBase + step, iconHunger, statIconOffsetHunger);
         hpFill = BuildStatBar("HealthBar", cRed, StatBase + 2f * step, iconHealth, statIconOffsetHealth);
@@ -363,22 +370,21 @@ public class Menu_UI : MonoBehaviour
     {
         var bar = Box(canvasRt, objName, cOutline, Color.clear, 6);
         Place(bar.rectTransform, BR, BR, new Vector2(-16f, y), new Vector2(StatBarW, StatBarH));
-        
+
         var f = Box(bar.transform, "Fill", fillColor, Color.clear, 4);
         Stretch(f.rectTransform, 1.5f, 1.5f, 1.5f, 1.5f);
 
-        // --- TAMBAHAN: Gradient subtle di ujung kanan isi bar ---
+        // Gradient subtle di ujung kanan isi bar
         var gradRt = R("RightGradient", f.transform);
         gradRt.anchorMin = new Vector2(1f, 0f);
         gradRt.anchorMax = new Vector2(1f, 1f);
         gradRt.pivot = new Vector2(1f, 0.5f);
         gradRt.anchoredPosition = Vector2.zero;
         gradRt.sizeDelta = new Vector2(24f, 0f); // Lebar gradient 24px
-        
+
         var gradImg = gradRt.gameObject.AddComponent<Image>();
         gradImg.sprite = barGradientSprite;
         gradImg.raycastTarget = false;
-        // --------------------------------------------------------
 
         if (statIconSize > 0)
         {
@@ -411,13 +417,13 @@ public class Menu_UI : MonoBehaviour
         int height = 1;
         Texture2D tex = new Texture2D(width, height);
         tex.wrapMode = TextureWrapMode.Clamp;
-        tex.filterMode = FilterMode.Bilinear; 
-        
+        tex.filterMode = FilterMode.Bilinear;
+
         for (int x = 0; x < width; x++)
         {
             // Alpha naik perlahan dari 0 (transparan) ke ~0.45 (hitam gelap) di ujung kanan
             float alpha = (float)x / (width - 1);
-            Color color = new Color(0f, 0f, 0f, alpha * 0.45f); 
+            Color color = new Color(0f, 0f, 0f, alpha * 0.45f);
             tex.SetPixel(x, 0, color);
         }
         tex.Apply();
@@ -759,6 +765,9 @@ public class Menu_UI : MonoBehaviour
         if (taken.Count == 0) Note("No upgrades yet. Level up to choose one.", 12f, cTextMute, 40f);
     }
 
+    // =====================================================
+    // Tab Menu (v3.5.24: only Options and Log)
+    // =====================================================
     void FillMenu()
     {
         if (menuPage == null)
@@ -766,21 +775,18 @@ public class Menu_UI : MonoBehaviour
             SectionHeader("Menu", "Select page");
 
             const float gap = 8f;
-            float cell = (BodyW - gap * 2f) / 3f;
+            const float cellH = 120f;
+            float cellW = (BodyW - gap) / 2f;
             var gridHost = R("Grid", content);
-            gridHost.gameObject.AddComponent<LayoutElement>().preferredHeight = 2f * cell + gap;
+            gridHost.gameObject.AddComponent<LayoutElement>().preferredHeight = cellH;
             var g = gridHost.gameObject.AddComponent<GridLayoutGroup>();
-            g.cellSize = new Vector2(cell, cell); g.spacing = new Vector2(gap, gap);
-            g.constraint = GridLayoutGroup.Constraint.FixedColumnCount; g.constraintCount = 3;
+            g.cellSize = new Vector2(cellW, cellH); g.spacing = new Vector2(gap, gap);
+            g.constraint = GridLayoutGroup.Constraint.FixedColumnCount; g.constraintCount = 2;
             g.childAlignment = TextAnchor.UpperLeft;
 
             var defs = new[] {
-                ("Encyclopedia", "All special skills", iconEncyclopedia),
-                ("Enemy", "Enemy list", iconEnemy),
-                ("Leaderboard", "Coin rankings", iconLeaderboard),
-                ("Map", "World map", iconMap),
-                ("Medals", "Achievements", iconMedals),
-                ("Options", "Audio settings", iconOptions),
+                (PageOptions, "Audio settings", iconOptions),
+                (PageLog, "Run history", iconLog),
             };
             foreach (var (name, desc, icon) in defs)
             {
@@ -811,7 +817,108 @@ public class Menu_UI : MonoBehaviour
         var t = T(bar, menuPage, 15f, cText, TextAlignmentOptions.Left, true, 2.5f);
         Stretch(t.rectTransform, 84, 0, 0, 0);
 
-        Note(menuPage + " coming soon", 13f, cTextMute, 80f);
+        if (menuPage == PageOptions) FillOptions();
+        else if (menuPage == PageLog) Log_Page.Populate(content, font);
+        else Note(menuPage + " coming soon", 13f, cTextMute, 80f);
+    }
+
+    // ---------- Options: Audio_Manager settings ----------
+    void FillOptions()
+    {
+        var am = Audio_Manager.Instance;
+        if (am == null) { Note("Audio_Manager not found in the scene.", 13f, cTextMute, 40f); return; }
+
+        SectionHeader("Audio", "Volume");
+
+        AudioSliderRow("Master", am.Master, v => { if (Audio_Manager.Instance != null) Audio_Manager.Instance.SetMaster(v); }, false);
+        AudioSliderRow("Music", am.Music, v => { if (Audio_Manager.Instance != null) Audio_Manager.Instance.SetMusic(v); }, false);
+        AudioSliderRow("SFX", am.Sfx, v => { if (Audio_Manager.Instance != null) Audio_Manager.Instance.SetSfx(v); }, true);
+
+        // Reset to the default volumes set in Audio_Manager
+        var bar = R("ResetBar", content);
+        bar.gameObject.AddComponent<LayoutElement>().preferredHeight = 38f;
+        var reset = Box(bar, "Reset", cAccent, Color.clear, 6);
+        Place(reset.rectTransform, ML, ML, Vector2.zero, new Vector2(150f, 30f));
+        T(reset.transform, "Reset to Default", 12f, cInk);
+        Hoverable(reset, Brighten(cAccent), Color.clear, 0.96f);
+        Click(reset, () =>
+        {
+            var a = Audio_Manager.Instance;
+            if (a == null) return;
+            a.SetMaster(a.defaultMaster);
+            a.SetMusic(a.defaultMusic);
+            a.SetSfx(a.defaultSfx);
+            Refresh();
+        });
+    }
+
+    // One row: label + percent + slider (0..1). previewSfx = play Audio_Manager preview sound while dragging.
+    void AudioSliderRow(string label, float value, UnityAction<float> onChange, bool previewSfx)
+    {
+        var row = Box(content, "Row" + label, W(0.05f), W(0.09f), 8);
+        row.gameObject.AddComponent<LayoutElement>().preferredHeight = 62f;
+
+        var nm = T(row.transform, label, 13f, cText, TextAlignmentOptions.TopLeft);
+        Place(nm.rectTransform, TL, TL, new Vector2(14f, -10f), new Vector2(200f, 20f));
+        var pct = T(row.transform, Mathf.RoundToInt(value * 100f) + "%", 12f, cAccent, TextAlignmentOptions.TopRight);
+        Place(pct.rectTransform, TR, TR, new Vector2(-14f, -10f), new Vector2(80f, 20f));
+
+        // slider root (transparent hit area, 24 px tall, bottom of the row)
+        var root = R("Slider", row.transform);
+        root.anchorMin = new Vector2(0f, 0f);
+        root.anchorMax = new Vector2(1f, 0f);
+        root.pivot = new Vector2(0.5f, 0f);
+        root.offsetMin = new Vector2(14f, 10f);
+        root.offsetMax = new Vector2(-14f, 34f);
+        var hit = root.gameObject.AddComponent<Image>();
+        hit.color = Color.clear; hit.raycastTarget = true;
+
+        // track
+        var track = Box(root, "Track", Hex(10, 13, 20, 0.70f), cOutline, 4);
+        var trt = track.rectTransform;
+        trt.anchorMin = new Vector2(0f, 0.5f);
+        trt.anchorMax = new Vector2(1f, 0.5f);
+        trt.pivot = new Vector2(0.5f, 0.5f);
+        trt.offsetMin = new Vector2(0f, -4f);
+        trt.offsetMax = new Vector2(0f, 4f);
+        track.raycastTarget = false;
+
+        // fill (anchorMax.x is driven by the Slider)
+        var fill = Box(trt, "Fill", cAccent, Color.clear, 4);
+        var frt = fill.rectTransform;
+        frt.anchorMin = new Vector2(0f, 0f);
+        frt.anchorMax = new Vector2(0f, 1f);
+        frt.offsetMin = Vector2.zero;
+        frt.offsetMax = Vector2.zero;
+        fill.raycastTarget = false;
+
+        // handle area (inset so the handle stays inside the track)
+        var area = R("HandleArea", root);
+        area.anchorMin = Vector2.zero;
+        area.anchorMax = Vector2.one;
+        area.offsetMin = new Vector2(8f, 0f);
+        area.offsetMax = new Vector2(-8f, 0f);
+
+        var handle = Box(area, "Handle", cText, cOutline, 5);
+        var hrt = handle.rectTransform;
+        hrt.pivot = new Vector2(0.5f, 0.5f);
+        hrt.sizeDelta = new Vector2(16f, -4f);
+
+        var sl = root.gameObject.AddComponent<Slider>();
+        sl.transition = Selectable.Transition.None;
+        sl.navigation = new Navigation { mode = Navigation.Mode.None };
+        sl.direction = Slider.Direction.LeftToRight;
+        sl.minValue = 0f; sl.maxValue = 1f; sl.wholeNumbers = false;
+        sl.fillRect = frt;
+        sl.handleRect = hrt;
+        sl.targetGraphic = handle;
+        sl.SetValueWithoutNotify(Mathf.Clamp01(value));
+        sl.onValueChanged.AddListener(v =>
+        {
+            pct.text = Mathf.RoundToInt(v * 100f) + "%";
+            onChange(v);
+            if (previewSfx && Audio_Manager.Instance != null) Audio_Manager.Instance.PlayPreview();
+        });
     }
 
     public void FlyToBackpack(Sprite icon, Color color, Vector3 worldPos, float worldSize)
