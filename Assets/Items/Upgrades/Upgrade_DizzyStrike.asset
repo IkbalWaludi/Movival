@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: Upgrade_DizzyStrike
   m_EditorClassIdentifier: 
   upgradeName: Dizzy Strike
-  description: Zombie yang dipukul monyet pingsan lebih lama.
+  description: Increases the monkey's stun duration.
   icon: {fileID: 21300000, guid: d040dcc730c72964b8a1e66ae44fecd4, type: 3}
   color: {r: 0.72, g: 0.5, b: 1, a: 1}
   type: 7

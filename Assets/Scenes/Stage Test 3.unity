@@ -759,7 +759,7 @@ MonoBehaviour:
   normalDamage: 1
   stunnedDamage: 10
   fallbackGap: 0.45
-  cooldown: 0.6
+  cooldown: 2
   attackHold: 0.4
   holdSkipMinTime: 0.25
   holdSkipOnMoveInput: 1
@@ -2029,7 +2029,7 @@ MonoBehaviour:
   blockWhenPointerOverUI: 1
   damage: 1
   stunDuration: 2
-  cooldown: 1.5
+  cooldown: 2
   jumpSpeed: 7
   headHeight: 0.9
   approachArc: 0.8
@@ -2262,6 +2262,7 @@ GameObject:
   - component: {fileID: 1034817702}
   - component: {fileID: 1034817704}
   - component: {fileID: 1034817705}
+  - component: {fileID: 1034817706}
   m_Layer: 0
   m_Name: UI
   m_TagString: Untagged
@@ -2293,7 +2294,6 @@ MonoBehaviour:
   iconUpgrade: {fileID: 0}
   iconMenu: {fileID: 21300000, guid: 2fc45f04b1e8f6a44a515f014dbd1318, type: 3}
   iconAvatar: {fileID: 0}
-  iconCamLock: {fileID: 21300000, guid: 59a2e73f101416743a08f4ddaee3fa0e, type: 3}
   iconAutoOrbit: {fileID: 21300000, guid: 000943eb44e497a4d8955023daeafd8e, type: 3}
   iconSlotAccessory: {fileID: 0}
   iconSlotWeapon: {fileID: 0}
@@ -2309,6 +2309,8 @@ MonoBehaviour:
   statIconOffsetHunger: 1
   statIconOffsetThirst: -2.5
   statBarSpacing: 4.5
+  autoOrbitToggleX: -362
+  autoOrbitToggleY: 16
   iconEncyclopedia: {fileID: 21300000, guid: cf4ba69482c7a624a9332f594336d9bb, type: 3}
   iconEnemy: {fileID: 21300000, guid: c2c6063315d6f4941a1c47485d744f0c, type: 3}
   iconLeaderboard: {fileID: 21300000, guid: 430aa7dd92214524686a4faa66a37afe, type: 3}
@@ -2401,6 +2403,33 @@ MonoBehaviour:
   mapCheckInterval: 0.25
   hideWhenMenuOpen: 0
   toggleKey: 109
+--- !u!114 &1034817706
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1034817701}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 45874d6486501404787bb91bc00c1c55, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  mode: 1
+  hideWhenReady: 0
+  cursorOffset: {x: 0, y: -36}
+  hideWhenPointerOverUI: 1
+  quickbarGap: 8
+  quickbarNudge: {x: 0, y: 0}
+  chipSize: 36
+  chipGap: 6
+  iconPlayerAttack: {fileID: 0}
+  iconMonkeyAttack: {fileID: 0}
+  readyRing: {r: 0.42352942, g: 0.80784315, b: 0.28235295, a: 1}
+  busyRing: {r: 0.10980392, g: 0.05490196, b: 0.02745098, a: 1}
+  flashRing: {r: 1, g: 0.83137256, b: 0.32941177, a: 1}
+  font: {fileID: 0}
+  uiScale: 1.6
 --- !u!1 &1080058331
 GameObject:
   m_ObjectHideFlags: 0

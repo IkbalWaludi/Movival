@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: Upgrade_SwiftDash
   m_EditorClassIdentifier: 
   upgradeName: Swift Dash
-  description: Dash makin kencang menuju zombie.
+  description: Increases the player's dash speed.
   icon: {fileID: 21300000, guid: 3a7cf7080a1a9464098cac43c205ba93, type: 3}
   color: {r: 0.35, g: 0.8, b: 1, a: 1}
   type: 3

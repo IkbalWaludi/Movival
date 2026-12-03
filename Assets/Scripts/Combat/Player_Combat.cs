@@ -87,6 +87,12 @@ public class Player_Combat : MonoBehaviour
     public event Action Landed;
     public event Action Jumped;
 
+    // ---- Untuk Cooldown_UI ----
+    public float CooldownDuration => cooldown;
+    public float CooldownRemaining => Mathf.Max(0f, nextAllowed - Time.time);
+    public bool CooldownTicking => Time.time < nextAllowed;
+    public bool IsReady => !IsJumping && !IsHolding && Time.time >= nextAllowed;
+
     Player_Movement movement;
     IDamageable selfHealth;
     Rigidbody2D rb;

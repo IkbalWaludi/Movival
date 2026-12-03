@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: Upgrade_MonkeyHaste
   m_EditorClassIdentifier: 
   upgradeName: Monkey Haste
-  description: Monyet siap menyerang lebih cepat. Cooldown Klik Kanan berkurang.
+  description: Reduces the monkey's attack cooldown.
   icon: {fileID: 21300000, guid: 55501144e450fa646a542e8dfc4392ea, type: 3}
   color: {r: 1, g: 0.78, b: 0.25, a: 1}
   type: 8

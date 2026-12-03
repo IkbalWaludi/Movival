@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: Upgrade_LightFeet
   m_EditorClassIdentifier: 
   upgradeName: Light Feet
-  description: Berlari lebih cepat di medan.
+  description: Increases player movement speed.
   icon: {fileID: 21300000, guid: 54fe1cc8cdc5abd4db2db412e0f9c762, type: 3}
   color: {r: 0.45, g: 0.9, b: 0.45, a: 1}
   type: 4

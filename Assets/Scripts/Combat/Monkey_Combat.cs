@@ -78,7 +78,12 @@ public class Monkey_Combat : MonoBehaviour
     public event Action<Zombie_Health> Stunned;
     public event Action Jumped;
     public event Action Landed;
-
+    // ---- Untuk Cooldown_UI ----
+    public float CooldownDuration => cooldown;
+    // Cooldown monyet baru mulai setelah urutan serang selesai, jadi selama menyerang dianggap penuh.
+    public float CooldownRemaining => IsJumping ? cooldown : Mathf.Max(0f, nextAllowed - Time.time);
+    public bool CooldownTicking => !IsJumping && Time.time < nextAllowed;
+    public bool IsReady => !IsJumping && Time.time >= nextAllowed;
     Monkey_Movement movement;
     IDamageable selfHealth;
     Rigidbody2D rb;

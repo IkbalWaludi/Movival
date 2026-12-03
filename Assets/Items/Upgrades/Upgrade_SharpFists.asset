@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: Upgrade_SharpFists
   m_EditorClassIdentifier: 
   upgradeName: Sharp Fists
-  description: Pukulan makin menyakitkan. Damage Klik Kiri naik.
+  description: Increases the player's attack damage.
   icon: {fileID: 21300000, guid: 1747e9484fcd30643ba0f01b4f2526ae, type: 3}
   color: {r: 1, g: 0.62, b: 0.27, a: 1}
   type: 1

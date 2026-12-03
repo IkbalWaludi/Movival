@@ -46,7 +46,7 @@ public class Menu_UI : MonoBehaviour
     [Header("HUD Icons")]
     public Sprite iconBackpack;
     [UnityEngine.Serialization.FormerlySerializedAs("iconSkills")] public Sprite iconUpgrade;
-    public Sprite iconMenu, iconAvatar, iconCamLock, iconAutoOrbit;
+    public Sprite iconMenu, iconAvatar, iconAutoOrbit;
 
     [Header("Quickbar Icons")]
     public Sprite iconSlotAccessory, iconSlotWeapon, iconSlotFood, iconSlotDrink, iconSlotCombo;
@@ -69,6 +69,13 @@ public class Menu_UI : MonoBehaviour
     [Header("Stat Bar Layout")]
     [Tooltip("Jarak vertikal antar stat bar. Perkecil untuk mendekatkan bar, perbesar jika ikon bertumpuk.")]
     public float statBarSpacing = 6f; 
+
+    [Header("Auto Orbit Toggle")]
+    [Tooltip("Posisi toggle Auto Orbit dari pojok KANAN BAWAH canvas (tepi kanan toggle). " +
+             "Default -362 menyisakan ruang untuk ikon Cooldown_UI di samping kiri Quickbar. Makin negatif = makin ke kiri.")]
+    public float autoOrbitToggleX = -362f;
+    [Tooltip("Jarak toggle Auto Orbit dari bawah layar (+ = naik).")]
+    public float autoOrbitToggleY = 16f;
 
     [Header("Menu Page Icons")]
     public Sprite iconEncyclopedia, iconEnemy, iconLeaderboard, iconMap, iconMedals, iconOptions;
@@ -318,7 +325,7 @@ public class Menu_UI : MonoBehaviour
     }
 
     // =====================================================
-    // Quickbar + cam toggles + stat bars
+    // Quickbar + auto orbit toggle + stat bars
     // =====================================================
     void BuildBottomRight()
     {
@@ -336,10 +343,11 @@ public class Menu_UI : MonoBehaviour
         drinkSlot = MakeSlot(qb, iconSlotDrink, "", "3");
         MakeSlot(qb, iconSlotCombo, "", "4");
 
+        // Toggle Cam Lock dihapus. Tinggal Auto Orbit, digeser ke kiri supaya ada ruang
+        // untuk ikon Cooldown_UI di samping kiri Quickbar (atur lewat autoOrbitToggleX / Y).
         var stack = R("CamStack", canvasRt);
-        Place(stack, BR, BR, new Vector2(-302f, 16f), new Vector2(102f, 74f));
-        MakeToggle(stack, 0f, iconCamLock, "L", true);
-        MakeToggle(stack, 40f, iconAutoOrbit, "O", false);
+        Place(stack, BR, BR, new Vector2(autoOrbitToggleX, autoOrbitToggleY), new Vector2(102f, 34f));
+        MakeToggle(stack, 0f, iconAutoOrbit, "O", false);
     }
 
     void BuildStatBars()

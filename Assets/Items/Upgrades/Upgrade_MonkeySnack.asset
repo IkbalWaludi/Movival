@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: Upgrade_MonkeySnack
   m_EditorClassIdentifier: 
   upgradeName: Monkey Snack
-  description: Camilan untuk si monyet. Pulihkan sebagian health monyet.
+  description: Instantly restores the monkey's health.
   icon: {fileID: 21300000, guid: 734b1c109aad467469d244b763a04e4c, type: 3}
   color: {r: 0.45, g: 0.9, b: 0.45, a: 1}
   type: 11

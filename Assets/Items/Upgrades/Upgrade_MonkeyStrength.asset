@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: Upgrade_MonkeyStrength
   m_EditorClassIdentifier: 
   upgradeName: Monkey Strength
-  description: Monyet memukul lebih keras (Klik Kanan).
+  description: Increases the monkey's attack damage.
   icon: {fileID: 21300000, guid: f39c549d1d0b2ca46b88f8241d0c07df, type: 3}
   color: {r: 1, g: 0.62, b: 0.27, a: 1}
   type: 6
