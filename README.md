@@ -142,8 +142,3 @@ What I deliberately chose NOT to do:
 - Occasionally (rarely), island tiles appear untidy at some edges.
 - Zombies can technically still walk on water, although this rarely happens because zombies are always spawned on land.
 - The art style is not consistent: some parts use pixel art and others use regular 2D.
-- The Secret Shop uses `Time.timeScale = 0`, so a level-up that happens while the shop is open can conflict with the pause.
-- A Giant Zombie that is abandoned before being defeated respawns with full HP when the room is revisited, and the giant can still be stunned repeatedly by the monkey.
-- Consumable stock in the Secret Shop is unlimited.
-- The per-run lock on Permanent Fruits only exists in the UI layer; if another script calls the fruit-giving functions directly, the lock does not apply.
-- The Auto Fight toggle state is not saved between sessions (it always starts OFF).
