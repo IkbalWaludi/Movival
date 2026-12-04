@@ -22,8 +22,15 @@ public enum Special_Event_Type { None = 0, Shop = 1, Giant = 2 }
 /// - Giant: muncul sampai dikalahkan. Setelah itu ruangan itu jadi ruangan normal.
 /// - Shop: tetap ada tiap kali ruangan dimasuki.
 ///
-/// Spawner (Zombie_Spawner, Crate_Spawner) bertanya lewat BlocksSpawns(room) di awal OnRoomEntered. Undian dilakukan
-/// secara lazy oleh pemanggil pertama, jadi urutan subscribe event tidak berpengaruh.
+/// Spawner bertanya lewat API statis di awal OnRoomEntered. Undian dilakukan secara lazy oleh pemanggil pertama,
+/// jadi urutan subscribe event tidak berpengaruh:
+/// - BlocksSpawns(room)  : ruangan Giant (zombie DAN crate biasa tidak diisi). Dipakai Crate_Spawner.
+/// - BlocksZombies(room) : ruangan Giant ATAU Shop (zombie biasa tidak diisi). Dipakai Zombie_Spawner (v3.5.29).
+///   Ruangan Shop tetap punya crate biasa.
+///
+/// Musik (v3.5.29): Normal / Ship Event / Giant lewat Audio_Manager.PlayMusic (crossfade). Musik dipilih tiap
+/// ruangan dimasuki. Giant dikalahkan = kembali ke musik normal. Slot kosong = jatuh ke musik normal;
+/// Normal Music kosong = pakai Audio_Manager.startMusic.
 /// </summary>
 [DisallowMultipleComponent]
 [RequireComponent(typeof(Giant_Zombie_Event))]
@@ -42,15 +49,25 @@ public class Special_Event_Manager : MonoBehaviour
 
     [Header("Undian")]
     [Tooltip("Undian hanya di ruangan kelipatan angka ini (nomor ruangan = urutan kunjungan pertama, sama dengan label ISLAND n).")]
-    [Min(1)] public int everyNRooms = 5;
+    [Min(1)] public int everyNRooms = 3;
     [Tooltip("Peluang awal event muncul (%). Kembali ke nilai ini setelah event muncul.")]
-    [Range(0f, 100f)] public float baseChancePercent = 10f;
-    [Tooltip("Tambahan peluang (%) tiap undian yang gagal. Contoh 10, 15, 20, dst. Dibatasi 100.")]
+    [Range(0f, 100f)] public float baseChancePercent = 20f;
+    [Tooltip("Tambahan peluang (%) tiap undian yang gagal. Dibatasi 100.")]
     [Range(0f, 100f)] public float chanceIncrementPercent = 5f;
 
     [Header("Jenis Event (bobot, otomatis dinormalkan)")]
     [Range(0f, 100f)] public float shopWeightPercent = 50f;
     [Range(0f, 100f)] public float giantWeightPercent = 50f;
+
+    [Header("Musik (v3.5.29)")]
+    [Tooltip("Musik ruangan biasa. Kosong = pakai Audio_Manager.startMusic. Kalau diisi, kosongkan Start Music di Audio_Manager supaya tidak dobel.")]
+    public AudioClip normalMusic;
+    [Tooltip("Musik ruangan Secret Shop (kapal). Kosong = tetap musik normal.")]
+    public AudioClip shipEventMusic;
+    [Tooltip("Musik ruangan Giant Zombie. Kosong = tetap musik normal. Kembali ke musik normal setelah giant dikalahkan.")]
+    public AudioClip giantMusic;
+    [Tooltip("Lama crossfade antar musik (detik).")]
+    [Min(0f)] public float musicFadeTime = 1.5f;
 
     [Header("Debug")]
     [Tooltip("None = undian normal. Shop / Giant = SEMUA ruangan baru (termasuk ruangan pertama) langsung jadi event itu, tanpa menunggu kelipatan N. Tidak mengubah peluang.")]
@@ -80,11 +97,23 @@ public class Special_Event_Manager : MonoBehaviour
 
     // ===================== API STATIS (dipakai spawner) =====================
 
-    /// <summary>True kalau ruangan ini event Giant yang belum dikalahkan: spawner biasa tidak boleh mengisinya.</summary>
+    /// <summary>True kalau ruangan ini event Giant yang belum dikalahkan: spawner biasa (zombie dan crate) tidak boleh mengisinya.</summary>
     public static bool BlocksSpawns(Island_Room_Manager.RoomInfo room)
     {
         if (Instance == null) return false;
         RoomState s = Instance.GetState(room);
+        return s.type == Special_Event_Type.Giant && !s.giantDefeated;
+    }
+
+    /// <summary>
+    /// v3.5.29: True kalau zombie biasa tidak boleh muncul di ruangan ini: ruangan Giant (belum dikalahkan)
+    /// atau ruangan Secret Shop. Crate biasa di ruangan Shop tetap muncul (Crate_Spawner memakai BlocksSpawns).
+    /// </summary>
+    public static bool BlocksZombies(Island_Room_Manager.RoomInfo room)
+    {
+        if (Instance == null) return false;
+        RoomState s = Instance.GetState(room);
+        if (s.type == Special_Event_Type.Shop) return true;
         return s.type == Special_Event_Type.Giant && !s.giantDefeated;
     }
 
@@ -155,6 +184,7 @@ public class Special_Event_Manager : MonoBehaviour
 
     void OnRoomLeaving(Island_Room_Manager.RoomInfo room)
     {
+        // Musik tidak diubah di sini: ruangan berikutnya memilih musiknya sendiri saat dimasuki.
         EndEvents();
         activeRoomNumber = -1;
     }
@@ -166,16 +196,19 @@ public class Special_Event_Manager : MonoBehaviour
         switch (st.type)
         {
             case Special_Event_Type.Giant:
-                if (st.giantDefeated || giant == null) return;
-                int number = room.number;
-                if (giant.Begin(room, () => OnGiantDefeated(number))) ActiveEvent = Special_Event_Type.Giant;
+                if (!st.giantDefeated && giant != null)
+                {
+                    int number = room.number;
+                    if (giant.Begin(room, () => OnGiantDefeated(number))) ActiveEvent = Special_Event_Type.Giant;
+                }
                 break;
 
             case Special_Event_Type.Shop:
-                if (shop == null) return;
-                if (shop.Begin(room)) ActiveEvent = Special_Event_Type.Shop;
+                if (shop != null && shop.Begin(room)) ActiveEvent = Special_Event_Type.Shop;
                 break;
         }
+
+        ApplyMusic(ActiveEvent);
     }
 
     void EndEvents()
@@ -190,6 +223,25 @@ public class Special_Event_Manager : MonoBehaviour
         RoomState st;
         if (states.TryGetValue(roomNumber, out st)) st.giantDefeated = true;
         if (logRolls) Debug.Log("[Special_Event_Manager] ISLAND " + roomNumber + ": Giant Zombie dikalahkan. Ruangan ini jadi normal di kunjungan berikutnya.", this);
+
+        // Giant mati: kembali ke musik normal (callback ini dibatalkan kalau ruangan sudah ditinggalkan).
+        ApplyMusic(Special_Event_Type.None);
+    }
+
+    // ===================== MUSIK =====================
+
+    /// <summary>Putar musik sesuai event yang sedang berjalan. Slot kosong jatuh ke musik normal; kalau semuanya kosong, musik tidak diubah.</summary>
+    void ApplyMusic(Special_Event_Type playing)
+    {
+        Audio_Manager am = Audio_Manager.Instance;
+        if (am == null) return;
+
+        AudioClip clip = normalMusic != null ? normalMusic : am.startMusic;
+
+        if (playing == Special_Event_Type.Shop && shipEventMusic != null) clip = shipEventMusic;
+        else if (playing == Special_Event_Type.Giant && giantMusic != null) clip = giantMusic;
+
+        if (clip != null) am.PlayMusic(clip, musicFadeTime);
     }
 
     // ===================== UNDIAN =====================
@@ -253,6 +305,7 @@ public class Special_Event_Manager : MonoBehaviour
         EndEvents();
         RoomState st;
         if (roomMgr != null && roomMgr.HasRoom && states.TryGetValue(roomMgr.Current.number, out st)) st.type = Special_Event_Type.None;
+        ApplyMusic(Special_Event_Type.None);
     }
 
     /// <summary>Paksa event di ruangan yang sedang tampil sekarang (tanpa menunggu kelipatan N). Hanya saat Play.</summary>
@@ -271,12 +324,13 @@ public class Special_Event_Manager : MonoBehaviour
         st.type = type;
         st.giantDefeated = false;
 
+        // Ruangan sudah diisi spawner biasa; bersihkan dulu supaya sama seperti ruangan event asli.
+        // Giant: zombie + crate. Shop: zombie saja (crate biasa tetap ada).
+        Zombie_Spawner zs = FindFirstObjectByType<Zombie_Spawner>();
+        if (zs != null) zs.ClearAll();
         if (type == Special_Event_Type.Giant)
         {
-            // Ruangan sudah diisi spawner biasa; bersihkan dulu supaya sama seperti ruangan Giant asli.
-            Zombie_Spawner zs = FindFirstObjectByType<Zombie_Spawner>();
             Crate_Spawner cs = FindFirstObjectByType<Crate_Spawner>();
-            if (zs != null) zs.ClearAll();
             if (cs != null) cs.ClearAll();
         }
 

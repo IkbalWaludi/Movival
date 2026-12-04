@@ -1158,8 +1158,12 @@ MonoBehaviour:
   everyNRooms: 3
   baseChancePercent: 20
   chanceIncrementPercent: 5
-  shopWeightPercent: 100
-  giantWeightPercent: 0
+  shopWeightPercent: 0
+  giantWeightPercent: 100
+  normalMusic: {fileID: 8300000, guid: c6cad3fdcfcdbf0448fff32c32de0098, type: 3}
+  shipEventMusic: {fileID: 8300000, guid: f111bc2dbfa835246b248ce4d683b7c2, type: 3}
+  giantMusic: {fileID: 8300000, guid: b612c0cbcf9176f4280dfc9ed591ff31, type: 3}
+  musicFadeTime: 1.5
   forceEvent: 0
   logRolls: 1
 --- !u!114 &575010080
@@ -3203,7 +3207,7 @@ MonoBehaviour:
   musicParam: MusicVol
   sfxParam: SFXVol
   defaultMaster: 1
-  defaultMusic: 0.7
+  defaultMusic: 0.3
   defaultSfx: 1
   startMusic: {fileID: 0}
   musicFadeTime: 1

@@ -18,6 +18,7 @@ using UnityEngine.Audio;
 public class Audio_Manager : MonoBehaviour
 {
     public static Audio_Manager Instance { get; private set; }
+    private AudioClip targetClip;   // musik yang sedang dituju (termasuk yang masih fade)
 
     [Header("Mixer (disarankan)")]
     public AudioMixer mixer;
@@ -231,7 +232,8 @@ public class Audio_Manager : MonoBehaviour
     public void PlayMusic(AudioClip clip, float fade = -1f)
     {
         if (musicSource == null) return;
-        if (clip != null && musicSource.clip == clip && musicSource.isPlaying) return;
+        if (clip != null && clip == targetClip && (musicSource.isPlaying || musicRoutine != null)) return;
+        targetClip = clip;
 
         if (fade < 0f) fade = musicFadeTime;
         if (musicRoutine != null) StopCoroutine(musicRoutine);

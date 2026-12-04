@@ -177,8 +177,8 @@ public class Zombie_Spawner : MonoBehaviour
         // Bersihkan sisa (jaga-jaga kalau RoomLeaving terlewat).
         ClearAll();
 
-        // v3.5.28 - Special event: ruangan Giant tidak diisi zombie biasa.
-        if (Special_Event_Manager.BlocksSpawns(room))
+        // v3.5.28/29 - Special event: ruangan Giant dan Secret Shop tidak diisi zombie biasa.
+        if (Special_Event_Manager.BlocksZombies(room))
         {
             Debug.Log($"[Zombie_Spawner] Room {room.coord} (ISLAND {room.number}): ruangan special event, tidak diisi.", this);
             return;
