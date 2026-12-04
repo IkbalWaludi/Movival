@@ -45,6 +45,9 @@ public class ItemEntry
 /// </summary>
 public class Menu_UI : MonoBehaviour
 {
+    /// <summary>True kalau toggle Auto Fight aktif. Dibaca Monkey_Combat.</summary>
+    public static bool AutoFight { get; private set; }
+
     [Header("General — assign Fredoka TMP asset")]
     public TMP_FontAsset font;
     [Range(0.5f, 3f)] public float uiScale = 1.6f;
@@ -586,7 +589,7 @@ public class Menu_UI : MonoBehaviour
         // untuk ikon Cooldown_UI di samping kiri Quickbar (atur lewat autoOrbitToggleX / Y).
         var stack = R("CamStack", canvasRt);
         Place(stack, BR, BR, new Vector2(autoOrbitToggleX, autoOrbitToggleY), new Vector2(102f, 34f));
-        MakeToggle(stack, 0f, iconAutoOrbit, "O", false);
+        MakeToggle(stack, 0f, iconAutoOrbit, "A", AutoFight, on => AutoFight = on);                         // bawah (seperti sebelumnya)
     }
 
     void BuildStatBars()
@@ -882,7 +885,7 @@ public class Menu_UI : MonoBehaviour
     }
 
     // .cam-toggle
-    void MakeToggle(RectTransform parent, float y, Sprite s, string letter, bool on)
+    void MakeToggle(RectTransform parent, float y, Sprite s, string letter, bool on, System.Action<bool> onChanged = null)
     {
         Color offFill = Hex(10, 13, 20, 0.55f), onFill = Hex(74, 222, 128, 0.10f);
         var img = Box(parent, "Toggle", offFill, W(0.10f), 6);
@@ -913,7 +916,7 @@ public class Menu_UI : MonoBehaviour
             if (icoImg != null) icoImg.color = c;
         };
         apply();
-        Click(img, () => { on = !on; apply(); });
+        Click(img, () => { on = !on; apply(); if (onChanged != null) onChanged(on); });
     }
 
     // =====================================================

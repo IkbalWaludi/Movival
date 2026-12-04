@@ -10,6 +10,8 @@ using UnityEngine;
 /// Inspector sebagai nilai awal, lalu naik selama game berjalan. Jump_Visual ditambahkan otomatis;
 /// Jump_Trail OPSIONAL: tambahkan manual lewat Add Component kalau ingin trail.
 /// Jarak target diukur dari PLAYER (Monkey_Movement.target).
+/// v3.5.31: Auto Fight. Saat toggle Menu_UI.AutoFight aktif, monyet menyerang zombie terdekat dari PLAYER
+/// secara otomatis setiap cooldown selesai. Klik Kanan manual tetap berfungsi.
 /// </summary>
 [RequireComponent(typeof(Monkey_Movement))]
 [RequireComponent(typeof(Jump_Visual))]
@@ -27,6 +29,11 @@ public class Monkey_Combat : MonoBehaviour
     public Camera cam;
     [Tooltip("Klik di atas UI tidak memicu serangan.")]
     public bool blockWhenPointerOverUI = true;
+
+    // ---- Auto Fight ----
+    [Header("Auto Fight")]
+    [Tooltip("Jeda antar pencarian target saat Auto Fight aktif (detik). Mengurangi beban OverlapCircle.")]
+    [Min(0.02f)] public float autoScanInterval = 0.1f;
 
     // ---- Serangan ----
     [Header("Serangan")]
@@ -86,11 +93,13 @@ public class Monkey_Combat : MonoBehaviour
     public bool IsReady => !IsJumping && Time.time >= nextAllowed;
     Monkey_Movement movement;
     IDamageable selfHealth;
+    IDamageable playerHealth;   // dicari sekali, dipakai Auto Fight
     Rigidbody2D rb;
     Jump_Visual jump;
     Collider2D[] ownCols;
     readonly List<Collider2D> ignored = new List<Collider2D>();
     float nextAllowed;
+    float nextAutoScan;
 
     Vector2 Position => rb != null ? rb.position : (Vector2)transform.position;
 
@@ -113,18 +122,37 @@ public class Monkey_Combat : MonoBehaviour
     void Update()
     {
         if (IsJumping || Time.time < nextAllowed) return;
-        if (!Combat_Util.RightClickDown()) return;
         if (selfHealth != null && selfHealth.IsDead) return;
         if (Menu_UI.IsOpen) return;
-        if (blockWhenPointerOverUI && Combat_Util.PointerOverUI()) return;
 
-        Camera c = cam != null ? cam : Camera.main;
         Vector2 origin = movement.target != null ? (Vector2)movement.target.position : Position;
+        Zombie_Health z = null;
 
-        Zombie_Health z = Combat_Util.FindEnemy(origin, targetRange, Combat_Util.CursorWorld(c),
-                                                maxCursorDistance, enemyMask);
+        if (Combat_Util.RightClickDown())
+        {
+            // Manual: zombie terdekat dari kursor (perilaku lama).
+            if (blockWhenPointerOverUI && Combat_Util.PointerOverUI()) return;
+
+            Camera c = cam != null ? cam : Camera.main;
+            z = Combat_Util.FindEnemy(origin, targetRange, Combat_Util.CursorWorld(c),
+                                      maxCursorDistance, enemyMask);
+        }
+        else if (Menu_UI.AutoFight)
+        {
+            // Auto: zombie terdekat dari PLAYER, otomatis tiap cooldown selesai.
+            if (Time.timeScale <= 0f) return;                    // pause (kartu upgrade, toko, dll.)
+            if (Time.unscaledTime < nextAutoScan) return;
+            nextAutoScan = Time.unscaledTime + autoScanInterval;
+
+            if (playerHealth == null && movement.target != null)
+                playerHealth = movement.target.GetComponent<IDamageable>();
+            if (playerHealth != null && playerHealth.IsDead) return;
+
+            // Titik bidik = posisi player, jadi "terdekat dari kursor" = "terdekat dari player".
+            z = Combat_Util.FindEnemy(origin, targetRange, origin, targetRange, enemyMask);
+        }
+
         if (z == null) return;
-
         StartCoroutine(AttackRoutine(z));
     }
 

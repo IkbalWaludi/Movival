@@ -1155,11 +1155,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a6f5ebca4b203764ab8232c8a39f4b2c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  everyNRooms: 3
-  baseChancePercent: 20
-  chanceIncrementPercent: 5
-  shopWeightPercent: 0
-  giantWeightPercent: 100
+  everyNRooms: 5
+  baseChancePercent: 50
+  chanceIncrementPercent: 50
+  shopWeightPercent: 50
+  giantWeightPercent: 50
   normalMusic: {fileID: 8300000, guid: c6cad3fdcfcdbf0448fff32c32de0098, type: 3}
   shipEventMusic: {fileID: 8300000, guid: f111bc2dbfa835246b248ce4d683b7c2, type: 3}
   giantMusic: {fileID: 8300000, guid: b612c0cbcf9176f4280dfc9ed591ff31, type: 3}
@@ -1178,7 +1178,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a4d549cef91cd3946b96eabd0bdac21c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  font: {fileID: 0}
+  iconClose: {fileID: 21300000, guid: d543216cb7bc0e44da9509b9a85afc0c, type: 3}
+  font: {fileID: 11400000, guid: a760d0fee8d1c664cbbb147d58ea29a4, type: 2}
   uiScale: 1.6
   closeKey: 27
   altCloseKey: 101
@@ -2207,6 +2208,7 @@ MonoBehaviour:
     m_Bits: 4294967295
   cam: {fileID: 0}
   blockWhenPointerOverUI: 1
+  autoScanInterval: 0.1
   damage: 1
   stunDuration: 2
   cooldown: 2
@@ -2483,6 +2485,11 @@ MonoBehaviour:
   targetSwitchOffset: {x: 0, y: 0}
   targetSwitchGap: 3
   inactiveIconBrightness: 0.35
+  keycapSize: 24
+  showTargetLabels: 1
+  targetLabelSize: 11
+  targetLabelWidth: 42
+  targetLabelGap: 4
   iconHealth: {fileID: 21300000, guid: 9a651146d513f684dba079fcb9ef22bb, type: 3}
   iconHunger: {fileID: 21300000, guid: 56c9a3271475f4b4bb73081d2d027cea, type: 3}
   iconThirst: {fileID: 21300000, guid: ba858e9245707694eb778d296073b63f, type: 3}
@@ -3147,6 +3154,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   panelColor: {r: 0, g: 0, b: 0, a: 1}
   sortingOrder: 100
+  font: {fileID: 11400000, guid: a760d0fee8d1c664cbbb147d58ea29a4, type: 2}
   labelFontSize: 56
   labelColor: {r: 1, g: 1, b: 1, a: 0.9}
 --- !u!114 &1651462794
