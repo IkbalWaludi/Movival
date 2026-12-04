@@ -12,6 +12,7 @@ using UnityEngine;
 ///    - Island_Tracker TIDAK dipakai. "Pulau awal" memakai room.isStartRoom
 ///      (island.isStart selalu true di mode room).
 ///    - Despawn karena jarak dimatikan di mode ini (pulau selalu di posisi dunia yang sama).
+///    - v3.5.28: ruangan Giant (Special_Event_Manager.BlocksSpawns) TIDAK diisi zombie biasa.
 ///
 /// 2) MODE INFINITE (v3.5.17) - kalau tidak ada Island_Room_Manager:
 ///    - Saat sebuah pulau pertama kali aktif (Island_Tracker), pulau itu diisi zombie.
@@ -175,6 +176,13 @@ public class Zombie_Spawner : MonoBehaviour
 
         // Bersihkan sisa (jaga-jaga kalau RoomLeaving terlewat).
         ClearAll();
+
+        // v3.5.28 - Special event: ruangan Giant tidak diisi zombie biasa.
+        if (Special_Event_Manager.BlocksSpawns(room))
+        {
+            Debug.Log($"[Zombie_Spawner] Room {room.coord} (ISLAND {room.number}): ruangan special event, tidak diisi.", this);
+            return;
+        }
 
         if (room.isStartRoom && !spawnOnStartIsland) return;
         if (roomFillOnlyFirstVisit && !room.isFirstVisit)

@@ -10,6 +10,8 @@ using UnityEngine;
 ///    - Tiap RoomLeaving (layar sudah hitam), semua crate pulau lama dihapus.
 ///    - Island_Tracker TIDAK dipakai (di mode room semua pulau adalah region (0,0)).
 ///    - Golden dijamin di pulau awal memakai room.isStartRoom (bukan island.isStart, yang selalu true di mode room).
+///    - v3.5.28: ruangan Giant (Special_Event_Manager.BlocksSpawns) TIDAK diisi crate biasa.
+///      Crate di ruangan itu hanya berasal dari Giant_Zombie_Event saat giant mati.
 ///
 /// 2) MODE INFINITE (v3.5.17) - kalau tidak ada Island_Room_Manager:
 ///    - Saat sebuah pulau pertama kali aktif (Island_Tracker), pulau itu diisi crate.
@@ -185,6 +187,14 @@ public class Crate_Spawner : MonoBehaviour
         // Bersihkan sisa (jaga-jaga kalau RoomLeaving terlewat).
         ClearAll();
         islands.Clear();
+
+        // v3.5.28 - Special event: ruangan Giant tidak diisi crate biasa.
+        // (islands sudah dikosongkan di atas, jadi Refill juga tidak akan mengisi ruangan ini.)
+        if (Special_Event_Manager.BlocksSpawns(room))
+        {
+            Debug.Log($"[Crate_Spawner] Room {room.coord} (ISLAND {room.number}): ruangan special event, tidak diisi.", this);
+            return;
+        }
 
         if (roomFillOnlyFirstVisit && !room.isFirstVisit)
         {

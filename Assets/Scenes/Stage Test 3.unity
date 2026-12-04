@@ -1123,6 +1123,166 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0163aa2e84242234583ed408590a8bc6, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+--- !u!1 &575010078
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 575010083}
+  - component: {fileID: 575010082}
+  - component: {fileID: 575010081}
+  - component: {fileID: 575010080}
+  - component: {fileID: 575010079}
+  m_Layer: 0
+  m_Name: Events
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &575010079
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 575010078}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a6f5ebca4b203764ab8232c8a39f4b2c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  everyNRooms: 5
+  baseChancePercent: 10
+  chanceIncrementPercent: 5
+  shopWeightPercent: 50
+  giantWeightPercent: 50
+  forceEvent: 0
+  logRolls: 1
+--- !u!114 &575010080
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 575010078}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a4d549cef91cd3946b96eabd0bdac21c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  font: {fileID: 0}
+  uiScale: 1.6
+  closeKey: 27
+  altCloseKey: 101
+  consumables:
+  - item: {fileID: 11400000, guid: 015951a46b4a8e249ba150ff156cf7d9, type: 2}
+    price: 5
+  - item: {fileID: 11400000, guid: 34319333f0d35f24ea82f3dd7286b7b3, type: 2}
+    price: 4
+  - item: {fileID: 11400000, guid: 3bc481ce76afb084e82ab33c4243b8df, type: 2}
+    price: 3
+  - item: {fileID: 11400000, guid: deec7796ad4a52043870d95acb722a61, type: 2}
+    price: 2
+  - item: {fileID: 11400000, guid: 87ca08fd3ba6d164180372c26f4c45d6, type: 2}
+    price: 1
+  consumableOfferCount: 0
+  permanentFruits:
+  - item: {fileID: 11400000, guid: 6bbc509c867cf18428a42554957072d4, type: 2}
+    price: 100
+  - item: {fileID: 11400000, guid: 17ebe9caccc8c9841a4c0242b092febd, type: 2}
+    price: 100
+  - item: {fileID: 11400000, guid: 0d8a70e3496d834438a276eda207588e, type: 2}
+    price: 100
+  buySfx: {fileID: 0}
+  failSfx: {fileID: 0}
+  sfxVolume: 1
+--- !u!114 &575010081
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 575010078}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f70bcbec3f542614ab24af6557897b93, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  shipPrefab: {fileID: 0}
+  shipSprite: {fileID: 0}
+  shipSize: {x: 2.6, y: 1.5}
+  shipColor: {r: 0.55, g: 0.34, b: 0.18, a: 1}
+  sailColor: {r: 0.93, g: 0.9, b: 0.8, a: 1}
+  bobAmplitude: 0.07
+  bobSpeed: 1.3
+  tiltDegrees: 1.5
+  showShadow: 1
+  shadowColor: {r: 0, g: 0, b: 0, a: 0.25}
+  shoreOffset: 1.5
+  roadHalfWidth: 2
+  exitClearance: 2.5
+  cameraInset: 1.5
+  angleSamples: 48
+  maxSearchRadius: 40
+  interactRange: 1.3
+  promptLabel: Open
+  interactKey: 101
+  openSfx: {fileID: 0}
+  openSfxVolume: 1
+--- !u!114 &575010082
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 575010078}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c49e86d12bb525144b9ce69ad71bcf8d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  giantPrefab: {fileID: 0}
+  scaleMultiplier: 2
+  healthMultiplier: 10
+  useFixedMaxHealth: 0
+  maxHealth: 300
+  damageMultiplier: 2
+  moveSpeedMultiplier: 0.8
+  attackRangeMultiplier: 1.5
+  expReward: 100
+  alwaysShowHealthBar: 1
+  islandEdgeInset: 2.5
+  minPlayerDistance: 8
+  maxAttempts: 60
+  cratePrefab: {fileID: 0}
+  crateCount: 20
+  crateEdgeInset: 2
+  minCrateDistance: 2
+  minCrateDistanceFloor: 1.1
+  spacingShrink: 0.85
+  minCratePlayerDistance: 1.5
+  attemptsPerStep: 40
+  popTime: 0.3
+  staggerTime: 0.06
+--- !u!4 &575010083
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 575010078}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 15.941652, y: -2.8054543, z: -0.26409873}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &604434870
 GameObject:
   m_ObjectHideFlags: 0
@@ -3124,3 +3284,4 @@ SceneRoots:
   - {fileID: 965134514}
   - {fileID: 1080058334}
   - {fileID: 1034817703}
+  - {fileID: 575010083}

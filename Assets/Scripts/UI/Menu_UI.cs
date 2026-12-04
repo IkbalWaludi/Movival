@@ -33,6 +33,10 @@ public class ItemEntry
 /// Coin drops (Coin_Drop_Fx) fly straight to the coin icon (FlyToCoin), with their own SFX.
 /// The HUD number is held (HoldCoinDisplay) until the flying icon arrives, while Coin_Wallet is saved right away.
 /// The Backpack tab has a dedicated coin slot above the item grid (NOT counted in "used / total slots").
+/// v3.5.28: Special events.
+/// - Backpack: Perm_Fruit_Slot_UI.Build(...) is called right after BuildCoinSlot() (slot "Permanent Fruits", NOT counted in "used / total slots").
+/// - IsOpen is now (modal open) OR (external lock). Secret_Shop_UI calls PushExternalLock() when it opens and PopExternalLock() when it closes,
+///   so scripts that only read Menu_UI.IsOpen (Crate_Interaction, Combat_Aim_Fx, quickbar clicks) know a UI is open.
 /// </summary>
 public class Menu_UI : MonoBehaviour
 {
@@ -168,7 +172,21 @@ public class Menu_UI : MonoBehaviour
     const string PageOptions = "Options";
     const string PageLog = "Log";
 
-    public static bool IsOpen { get; private set; }
+    // v3.5.28: IsOpen = modal Menu_UI terbuka ATAU ada UI lain (toko) yang mengunci lewat PushExternalLock().
+    static bool modalOpen;
+    static int externalLocks;
+
+    /// <summary>True kalau modal Menu_UI terbuka atau UI lain (mis. Secret_Shop_UI) sedang mengunci input game.</summary>
+    public static bool IsOpen { get { return modalOpen || externalLocks > 0; } }
+
+    /// <summary>
+    /// Dipanggil UI lain saat terbuka (mis. Secret_Shop_UI.Open). WAJIB dipasangkan dengan PopExternalLock() saat tertutup.
+    /// </summary>
+    public static void PushExternalLock() { externalLocks++; }
+
+    /// <summary>Lepas satu kunci dari PushExternalLock(). Aman dipanggil berlebih (tidak pernah di bawah 0).</summary>
+    public static void PopExternalLock() { externalLocks = Mathf.Max(0, externalLocks - 1); }
+
     public static Menu_UI Instance { get; private set; }
     public float StatBarWidth { get { return StatBarW; } }
     public float StatusStackTop { get { return statBarBaseY + 3f * StatBarH + 2f * statBarSpacing; } }
@@ -274,7 +292,8 @@ public class Menu_UI : MonoBehaviour
     {
         if (Instance == this) Instance = null;
         if (keycapSprite != null) { Destroy(keycapSprite.texture); Destroy(keycapSprite); }
-        IsOpen = false;
+        modalOpen = false;
+        externalLocks = 0;   // static bertahan antar scene: reset supaya tidak ada kunci yatim
         DisconnectHealth(); DisconnectSurvival(); DisconnectUpgrades(); DisconnectCoins();
     }
 
@@ -934,13 +953,13 @@ public class Menu_UI : MonoBehaviour
         bool wasOpen = modal.gameObject.activeSelf;
         modal.gameObject.SetActive(true);
         if (!wasOpen) modalGroup.alpha = 0f;
-        IsOpen = true;
+        modalOpen = true;
         Refresh();
     }
     void CloseModal()
     {
         modal.gameObject.SetActive(false);
-        IsOpen = false;
+        modalOpen = false;
         if (Audio_Manager.Instance != null) Audio_Manager.Instance.SaveSettings();
     }
 
@@ -997,6 +1016,10 @@ public class Menu_UI : MonoBehaviour
 
         // Slot coin khusus (v3.5.27): di atas grid item, tidak dihitung di "used / total slots".
         BuildCoinSlot();
+
+        // Slot Permanent Fruits (v3.5.28): dari Secret Shop, tidak dihitung di "used / total slots",
+        // tidak masuk quickbar, tidak habis. Dibangun ulang tiap Refresh().
+        Perm_Fruit_Slot_UI.Build(content, font, inventory, Refresh);
 
         const float gap = 6f;
         float cell = (BodyW - gap * (BagCols - 1)) / BagCols;
