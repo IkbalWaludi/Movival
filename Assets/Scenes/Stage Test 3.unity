@@ -684,7 +684,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   slotCount: 8
   slots: []
-  enableQuickEat: 1
+  enableQuickEat: 0
   enableQuickbarHotkeys: 1
   quickTarget: 0
   switchTargetSfx: {fileID: 0}
