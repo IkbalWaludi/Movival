@@ -281,7 +281,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   goldenCrate: 0
-  lootChancePercent: 25
+  lootChancePercent: 15
   countOptions:
   - amount: 1
     percent: 75
@@ -324,6 +324,8 @@ MonoBehaviour:
   coinMin: 1
   coinMax: 5
   playCoinFx: 1
+  maxCoinIcons: 30
+  coinFxStagger: 0.05
   coinIcon: {fileID: 21300000, guid: 59e82587a4bd26d43bf8f916d697f563, type: 3}
   coinColor: {r: 1, g: 0.82, b: 0.25, a: 1}
   coinFx:
@@ -362,8 +364,8 @@ MonoBehaviour:
     shadowAlpha: 0.35
     shadowWidth: 0.9
     sortingOrderOffset: 3
-  infoPersentaseEfektif: "Ada isi: 25%   |   Kosong: 75%\r\n\r\nJumlah item (kalau
-    ada isi):\r\n  1 item: 75%\r\n  2 item: 25%\r\nRata-rata per crate: 0.31 item\r\n\r\nItem
+  infoPersentaseEfektif: "Ada isi: 15%   |   Kosong: 85%\r\n\r\nJumlah item (kalau
+    ada isi):\r\n  1 item: 75%\r\n  2 item: 25%\r\nRata-rata per crate: 0.19 item\r\n\r\nItem
     yang keluar:\r\n  Apple: 7.1%\r\n  Banana: 7.1%\r\n  Meat: 7.1%\r\n  Cake: 7.1%\r\n 
     Meat: 7.1%\r\n  Coffee: 7.1%\r\n  Energy Drink: 7.1%\r\n  Ice Cream: 7.1%\r\n 
     Cooked Meat: 7.1%\r\n  Milk: 7.1%\r\n  Rice: 7.1%\r\n  Soda: 7.1%\r\n  Water:

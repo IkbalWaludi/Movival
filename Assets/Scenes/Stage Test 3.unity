@@ -1155,11 +1155,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a6f5ebca4b203764ab8232c8a39f4b2c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  everyNRooms: 5
-  baseChancePercent: 10
+  everyNRooms: 3
+  baseChancePercent: 20
   chanceIncrementPercent: 5
-  shopWeightPercent: 50
-  giantWeightPercent: 50
+  shopWeightPercent: 100
+  giantWeightPercent: 0
   forceEvent: 0
   logRolls: 1
 --- !u!114 &575010080
@@ -1192,9 +1192,9 @@ MonoBehaviour:
   consumableOfferCount: 0
   permanentFruits:
   - item: {fileID: 11400000, guid: 6bbc509c867cf18428a42554957072d4, type: 2}
-    price: 100
+    price: 500
   - item: {fileID: 11400000, guid: 17ebe9caccc8c9841a4c0242b092febd, type: 2}
-    price: 100
+    price: 300
   - item: {fileID: 11400000, guid: 0d8a70e3496d834438a276eda207588e, type: 2}
     price: 100
   buySfx: {fileID: 0}
@@ -1213,7 +1213,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   shipPrefab: {fileID: 0}
-  shipSprite: {fileID: 0}
+  shipSprite: {fileID: 21300000, guid: 513f20f1b92fa1b4dbd637a67efbb7f8, type: 3}
   shipSize: {x: 2.6, y: 1.5}
   shipColor: {r: 0.55, g: 0.34, b: 0.18, a: 1}
   sailColor: {r: 0.93, g: 0.9, b: 0.8, a: 1}
@@ -1245,12 +1245,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c49e86d12bb525144b9ce69ad71bcf8d, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  giantPrefab: {fileID: 0}
-  scaleMultiplier: 2
-  healthMultiplier: 10
+  giantPrefab: {fileID: 5223738564142899248, guid: 1808221c5d8644744bb3343f0151a79a, type: 3}
+  scaleMultiplier: 1
+  healthMultiplier: 1
   useFixedMaxHealth: 0
   maxHealth: 300
-  damageMultiplier: 2
+  damageMultiplier: 1
   moveSpeedMultiplier: 0.8
   attackRangeMultiplier: 1.5
   expReward: 100
@@ -2514,6 +2514,7 @@ MonoBehaviour:
   pickupSfxPitch: 1
   pickupSfxPitchRandom: 0.06
   closeMenuOnFeed: 1
+  bagSlotScale: 0.8
 --- !u!4 &1034817703
 Transform:
   m_ObjectHideFlags: 0
@@ -2572,8 +2573,7 @@ MonoBehaviour:
   infiniteRebuildMove: 8
   frameColor: {r: 0.17, g: 0.11, b: 0.06, a: 0.95}
   frameOutline: {r: 0.05, g: 0.03, b: 0.02, a: 1}
-  grassColor: {r: 0.36, g: 0.62, b: 0.27, a: 1}
-  sandColor: {r: 0.9, g: 0.8, b: 0.55, a: 1}
+  landColor: {r: 0.36, g: 0.62, b: 0.27, a: 1}
   waterColor: {r: 0.2, g: 0.47, b: 0.72, a: 1}
   playerColor: {r: 1, g: 1, b: 1, a: 1}
   monkeyColor: {r: 1, g: 0.62, b: 0.2, a: 1}
@@ -2586,6 +2586,9 @@ MonoBehaviour:
   crateSize: 6
   goldenNameContains: gold
   markerOutline: 1
+  showSecretShop: 1
+  shopColor: {r: 0.3, g: 0.95, b: 0.95, a: 1}
+  shopSize: 9
   scanInterval: 0.25
   mapCheckInterval: 0.25
   hideWhenMenuOpen: 0

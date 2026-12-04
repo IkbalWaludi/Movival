@@ -3,8 +3,8 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// Minimap di pojok kiri atas. Menampilkan bentuk pulau (rumput, pasir / jalan, air) dan
-/// posisi crate, zombie, player, dan monyet. UI dibuat lewat kode di canvas sendiri
+/// Minimap di pojok kiri atas. Menampilkan bentuk pulau (darat dan air) dan
+/// posisi crate, zombie, kapal Secret Shop, player, dan monyet. UI dibuat lewat kode di canvas sendiri
 /// "MinimapCanvas" (Sorting Order 45: di atas MenuCanvas 40, di bawah EXPCanvas 50,
 /// RunCanvas 60, dan RoomTransitionCanvas 100).
 ///
@@ -12,6 +12,9 @@ using UnityEngine.UI;
 /// Mode ROOM: peta = persegi ruangan (Ground_Generator_Zone.TryGetRoomDrawRect), dibuat ulang
 /// otomatis saat pulau berganti. Mode INFINITE: peta = area di sekitar player, dibuat ulang
 /// saat player sudah bergeser cukup jauh.
+///
+/// v3.5.29: peta hanya 2 warna (darat dan air), tanpa pembedaan rumput / pasir.
+/// Kapal Secret Shop (Secret_Shop_Ship) ditampilkan sebagai penanda belah ketupat.
 /// </summary>
 [DefaultExecutionOrder(100)]
 [DisallowMultipleComponent]
@@ -44,8 +47,9 @@ public class Minimap_UI : MonoBehaviour
     [Header("Colors")]
     public Color frameColor = new Color(0.17f, 0.11f, 0.06f, 0.95f);
     public Color frameOutline = new Color(0.05f, 0.03f, 0.02f, 1f);
-    public Color grassColor = new Color(0.36f, 0.62f, 0.27f, 1f);
-    public Color sandColor = new Color(0.90f, 0.80f, 0.55f, 1f);
+    [Tooltip("Warna darat (rumput, pasir, jalan jadi satu warna).")]
+    [UnityEngine.Serialization.FormerlySerializedAs("grassColor")]
+    public Color landColor = new Color(0.36f, 0.62f, 0.27f, 1f);
     public Color waterColor = new Color(0.20f, 0.47f, 0.72f, 1f);
 
     [Header("Markers")]
@@ -63,6 +67,13 @@ public class Minimap_UI : MonoBehaviour
     [Tooltip("Dark outline around each marker.")]
     public bool markerOutline = true;
 
+    [Header("Secret Shop (v3.5.29)")]
+    [Tooltip("Tampilkan penanda kapal Secret Shop di minimap.")]
+    public bool showSecretShop = true;
+    [Tooltip("Warna penanda kapal Secret Shop (belah ketupat).")]
+    public Color shopColor = new Color(0.30f, 0.95f, 0.95f, 1f);
+    [Min(1f)] public float shopSize = 9f;
+
     [Header("Behaviour")]
     [Tooltip("How often the list of crates / zombies is refreshed (seconds). Positions still update every frame.")]
     [Min(0.05f)] public float scanInterval = 0.25f;
@@ -78,6 +89,7 @@ public class Minimap_UI : MonoBehaviour
     RawImage mapImage;
     Texture2D mapTex;
     Sprite dotSprite;
+    Sprite diamondSprite;
     CanvasGroup group;
     bool userVisible = true;
 
@@ -99,6 +111,7 @@ public class Minimap_UI : MonoBehaviour
 
     readonly List<Marker> crateMarkers = new List<Marker>();
     readonly List<Marker> zombieMarkers = new List<Marker>();
+    readonly List<Marker> shopMarkers = new List<Marker>();
     Marker playerMarker, monkeyMarker;
     Monkey_Health monkey;
 
@@ -107,14 +120,15 @@ public class Minimap_UI : MonoBehaviour
     void Awake()
     {
         dotSprite = MakeDotSprite(32);
+        diamondSprite = MakeDiamondSprite(32);
         BuildUI();
     }
 
     void Start()
     {
         FindRefs();
-        playerMarker = MakeMarker(playerColor, playerSize, 3);
-        monkeyMarker = MakeMarker(monkeyColor, monkeySize, 2);
+        playerMarker = MakeMarker(playerColor, playerSize, 3, dotSprite);
+        monkeyMarker = MakeMarker(monkeyColor, monkeySize, 2, dotSprite);
     }
 
     void OnDestroy()
@@ -124,6 +138,11 @@ public class Minimap_UI : MonoBehaviour
         {
             Destroy(dotSprite.texture);
             Destroy(dotSprite);
+        }
+        if (diamondSprite != null)
+        {
+            Destroy(diamondSprite.texture);
+            Destroy(diamondSprite);
         }
         if (root != null) Destroy(root.root.gameObject);
     }
@@ -169,6 +188,7 @@ public class Minimap_UI : MonoBehaviour
         if (!hasMap) return;
 
         foreach (var m in crateMarkers) Place(m);
+        foreach (var m in shopMarkers) Place(m);
         foreach (var m in zombieMarkers) Place(m);
         Place(monkeyMarker);
         Place(playerMarker);
@@ -236,11 +256,10 @@ public class Minimap_UI : MonoBehaviour
             for (int x = 0; x < w; x++)
             {
                 Vector2 world = new Vector2(r.xMin + (x + 0.5f) * sx, r.yMin + (y + 0.5f) * sy);
-                Vector2Int c = CellOf(world);
 
+                // Hanya 2 warna: darat dan air (alpha air 0..1 memberi pantai yang halus)
                 float a = Mathf.Clamp01(zone.WaterAlphaAtWorld(world));
-                Color land = zone.IsSandCell(c.x, c.y) ? sandColor : grassColor;
-                px[y * w + x] = Color.Lerp(land, waterColor, a);
+                px[y * w + x] = Color.Lerp(landColor, waterColor, a);
             }
         }
 
@@ -277,11 +296,26 @@ public class Minimap_UI : MonoBehaviour
         {
             if (c == null || c.IsOpened) continue;
             bool golden = IsGolden(c.gameObject);
-            Marker m = GetMarker(crateMarkers, n++, crateSize, 0);
+            Marker m = GetMarker(crateMarkers, n++, crateSize, 0, dotSprite);
             m.target = c.transform;
             m.img.color = golden ? goldenCrateColor : crateColor;
         }
         HideExtra(crateMarkers, n);
+
+        // Secret Shop ship (v3.5.29): belah ketupat, tidak hilang saat dibuka (kapal bisa dibuka berkali-kali)
+        n = 0;
+        if (showSecretShop)
+        {
+            var ships = FindObjectsByType<Secret_Shop_Ship>(FindObjectsSortMode.None);
+            foreach (var s in ships)
+            {
+                if (s == null) continue;
+                Marker m = GetMarker(shopMarkers, n++, shopSize, 0, diamondSprite);
+                m.target = s.transform;
+                m.img.color = shopColor;
+            }
+        }
+        HideExtra(shopMarkers, n);
 
         // Zombies (alive)
         var zombies = FindObjectsByType<Zombie_Health>(FindObjectsSortMode.None);
@@ -289,7 +323,7 @@ public class Minimap_UI : MonoBehaviour
         foreach (var z in zombies)
         {
             if (z == null || z.IsDead) continue;
-            Marker m = GetMarker(zombieMarkers, n++, zombieSize, 1);
+            Marker m = GetMarker(zombieMarkers, n++, zombieSize, 1, dotSprite);
             m.target = z.transform;
             m.img.color = zombieColor;
         }
@@ -308,9 +342,9 @@ public class Minimap_UI : MonoBehaviour
         return go.name.IndexOf(goldenNameContains, System.StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
-    Marker GetMarker(List<Marker> list, int index, float size, int layer)
+    Marker GetMarker(List<Marker> list, int index, float size, int layer, Sprite sprite)
     {
-        while (list.Count <= index) list.Add(MakeMarker(Color.white, size, layer));
+        while (list.Count <= index) list.Add(MakeMarker(Color.white, size, layer, sprite));
         return list[index];
     }
 
@@ -383,7 +417,7 @@ public class Minimap_UI : MonoBehaviour
         mapRect.gameObject.AddComponent<RectMask2D>();
     }
 
-    Marker MakeMarker(Color color, float size, int layer)
+    Marker MakeMarker(Color color, float size, int layer, Sprite sprite)
     {
         var m = new Marker();
         m.rt = NewRect("Marker", mapRect);
@@ -399,7 +433,7 @@ public class Minimap_UI : MonoBehaviour
             o.offsetMin = Vector2.one * -1.5f;
             o.offsetMax = Vector2.one * 1.5f;
             m.outline = o.gameObject.AddComponent<Image>();
-            m.outline.sprite = dotSprite;
+            m.outline.sprite = sprite;
             m.outline.color = new Color(0f, 0f, 0f, 0.75f);
             m.outline.raycastTarget = false;
         }
@@ -409,11 +443,11 @@ public class Minimap_UI : MonoBehaviour
         fill.anchorMax = Vector2.one;
         fill.offsetMin = fill.offsetMax = Vector2.zero;
         m.img = fill.gameObject.AddComponent<Image>();
-        m.img.sprite = dotSprite;
+        m.img.sprite = sprite;
         m.img.color = color;
         m.img.raycastTarget = false;
 
-        // Draw order: crates (0) under zombies (1) under monkey (2) under player (3)
+        // Draw order: crates / shop (0) under zombies (1) under monkey (2) under player (3)
         m.rt.SetSiblingIndex(Mathf.Min(mapRect.childCount - 1, CountLayerBelow(layer)));
         m.rt.gameObject.name = "Marker_" + layer;
         m.rt.gameObject.SetActive(false);
@@ -451,6 +485,30 @@ public class Minimap_UI : MonoBehaviour
             {
                 float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(r, r));
                 byte a = (byte)(Mathf.Clamp01(r - d) * 255f);   // 1 px anti-aliased edge
+                px[y * size + x] = new Color32(255, 255, 255, a);
+            }
+        tex.SetPixels32(px);
+        tex.Apply(false);
+        var s = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
+        s.hideFlags = HideFlags.DontSave;
+        return s;
+    }
+
+    // Belah ketupat (diamond) untuk penanda Secret Shop supaya beda bentuk dari titik bulat
+    static Sprite MakeDiamondSprite(int size)
+    {
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.filterMode = FilterMode.Bilinear;
+        tex.hideFlags = HideFlags.DontSave;
+        float r = size * 0.5f;
+        var px = new Color32[size * size];
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                // jarak Manhattan dari tengah: |dx| + |dy| <= r  -> belah ketupat
+                float d = Mathf.Abs(x + 0.5f - r) + Mathf.Abs(y + 0.5f - r);
+                byte a = (byte)(Mathf.Clamp01((r - d) * 0.7f + 0.5f) * 255f);   // tepi halus
                 px[y * size + x] = new Color32(255, 255, 255, a);
             }
         tex.SetPixels32(px);
