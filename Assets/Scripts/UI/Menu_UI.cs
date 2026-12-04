@@ -26,7 +26,7 @@ public class ItemEntry
 /// Log (finished runs from Run_Log, deletable; see Log_Page.cs).
 /// v3.5.26: Quickbar = 4 dynamic slots from Player_Inventory (auto-assigned on pickup).
 /// Keys 1-4 / click = use slot, Q = switch target (Player / Monkey); hotkeys live in Player_Inventory.
-/// Target switch widget sits on top of the Quickbar (right-aligned): pixel keycap [Q] (same style as Interact_Prompt_UI, smaller)
+/// Target switch widget sits on top of the Quickbar (right-aligned): pixel keycap [Q] (same style as Interact_Prompt_UI)
 /// + Player / Monkey icons (active = bright with colored border, inactive = dimmed). All clickable.
 /// v3.5.27: Coins. Total comes from Coin_Wallet (permanent, PlayerPrefs).
 /// Coin HUD: NO panel / background. Coin icon on the right, number on its left (right-aligned, grows leftward without limit).
@@ -39,6 +39,9 @@ public class ItemEntry
 ///   the detail card is Perm_Fruit_Slot_UI.BuildDetail(...) instead of the item detail card.
 /// - IsOpen is now (modal open) OR (external lock). Secret_Shop_UI calls PushExternalLock() when it opens and PopExternalLock() when it closes,
 ///   so scripts that only read Menu_UI.IsOpen (Crate_Interaction, Combat_Aim_Fx, quickbar clicks) know a UI is open.
+/// v3.5.29: Backpack item slots scaled by bagSlotScale; permanent fruit lock reset (Perm_Fruit_Slot_UI.ResetRun) in Awake / OnDestroy.
+/// v3.5.30: Target switch redesigned. The [Q] keycap has its own size (keycapSize, independent of targetSwitchScale)
+/// and each target (Player / Monkey) shows a text label next to its icon (showTargetLabels).
 /// </summary>
 public class Menu_UI : MonoBehaviour
 {
@@ -73,14 +76,22 @@ public class Menu_UI : MonoBehaviour
     public Sprite iconTargetPlayer, iconTargetMonkey;
     [Tooltip("Font for the Q keycap. Empty = Interact_Prompt_UI.pixelFont, then the general font.")]
     public TMP_FontAsset keycapFont;
-    [Range(0.2f, 1.5f)] [Tooltip("Size of the target switch (1 = keycap 26 px, icons 30 px).")]
-    public float targetSwitchScale = 0.4f;
+    [Range(0.2f, 1.5f)] [Tooltip("Ukuran ikon Player / Monkey (1 = 30 px).")]
+    public float targetSwitchScale = 0.7f;
     [Tooltip("Extra offset of the target switch (+x = right, +y = up). Default spot: on top of the Quickbar, right-aligned.")]
     public Vector2 targetSwitchOffset = Vector2.zero;
     [Tooltip("Gap between the Quickbar top and the target switch.")]
     public float targetSwitchGap = 3f;
     [Range(0f, 1f)] [Tooltip("Brightness of the inactive icon (lower = darker).")]
     public float inactiveIconBrightness = 0.35f;
+    [Min(10f)] [Tooltip("Ukuran keycap Q (px). Terpisah dari Target Switch Scale.")]
+    public float keycapSize = 24f;
+    [Tooltip("Tampilkan teks Player / Monkey di samping ikon.")]
+    public bool showTargetLabels = true;
+    [Min(6f)] public float targetLabelSize = 11f;
+    [Min(20f)] [Tooltip("Lebar area teks label (px).")]
+    public float targetLabelWidth = 42f;
+    [Min(0f)] public float targetLabelGap = 4f;
 
     [Header("Stat Bar Icons (optional — colored fallback if empty)")]
     public Sprite iconHealth;
@@ -226,7 +237,12 @@ public class Menu_UI : MonoBehaviour
     float nextQuickRefresh;
 
     // target switch widget (Q + Player / Monkey)
-    class TargetIconView { public Image icon; public TextMeshProUGUI letter; public System.Action<Color, Color> setColors; }
+    class TargetIconView
+    {
+        public Image icon;
+        public TextMeshProUGUI letter, label;
+        public System.Action<Color, Color> setColors;
+    }
     TargetIconView targetPlayerView, targetMonkeyView;
     RectTransform keycapRt;
     Sprite keycapSprite;
@@ -303,8 +319,6 @@ public class Menu_UI : MonoBehaviour
     {
         if (Instance == this) Instance = null;
         if (keycapSprite != null) { Destroy(keycapSprite.texture); Destroy(keycapSprite); }
-        modalOpen = false;
-        externalLocks = 0;   // static bertahan antar scene: reset supaya tidak ada kunci yatim
         modalOpen = false;
         externalLocks = 0;   // static bertahan antar scene: reset supaya tidak ada kunci yatim
         Perm_Fruit_Slot_UI.ResetRun();   // v3.5.29
@@ -477,16 +491,22 @@ public class Menu_UI : MonoBehaviour
         coinIconRt.sizeDelta = new Vector2(coinIconSize, coinIconSize);
         Ico(coinIconRt, iconCoin, "$", 0f, coinIconSize * 0.8f, cGold);
 
-        // angka (rata kanan, tepat di kiri ikon)
-        coinBadgeText = T(root, FormatCoins(DisplayedCoins), coinTextSize, cGold, TextAlignmentOptions.Right, true, 1f);
+       // angka (rata kanan, tepat di kiri ikon)
+        coinBadgeText = T(root, FormatCoins(DisplayedCoins), coinTextSize, Color.white, TextAlignmentOptions.Right, true, 1f);
         Place(coinBadgeText.rectTransform, MR, MR,
-              new Vector2(-(coinIconSize + coinTextGap), 0f),
-              new Vector2(CoinHudW - coinIconSize - coinTextGap, h));
+            new Vector2(-(coinIconSize + coinTextGap), 0f),
+            new Vector2(CoinHudW - coinIconSize - coinTextGap, h));
         coinBadgeText.raycastTarget = false;
 
-        // outline tipis supaya angka tetap terbaca tanpa panel
-        coinBadgeText.outlineWidth = 0.22f;
-        coinBadgeText.outlineColor = new Color32(18, 16, 28, 255);
+        coinBadgeText.fontStyle = FontStyles.Bold;
+
+        // outline hitam tipis
+        coinBadgeText.outlineColor = new Color32(0, 0, 0, 255);
+        coinBadgeText.outlineWidth = 0.36f;
+
+        // huruf putih ditebalkan (ini yang bikin angka tampak gemuk seperti di gambar)
+        var mat = coinBadgeText.fontMaterial;   // instance sendiri, tidak mempengaruhi teks lain
+        mat.SetFloat(ShaderUtilities.ID_FaceDilate, 0.5f);
     }
 
     // Slot coin di tab Backpack: TIDAK dihitung di "used / total slots".
@@ -682,16 +702,20 @@ public class Menu_UI : MonoBehaviour
 
     // =====================================================
     // Target switch: [Q] [Player] [Monkey]
+    // v3.5.30: keycap Q punya ukuran sendiri (keycapSize), tiap target punya label teks.
     // =====================================================
-    // base sizes at targetSwitchScale = 1
-    const float KeycapSize = 26f, TargetIconSize = 30f, SwitchPad = 6f, SwitchGap = 5f;
+    // base sizes (icon at targetSwitchScale = 1)
+    const float TargetIconSize = 30f, SwitchPad = 6f, SwitchGap = 5f;
     float SwS { get { return Mathf.Max(0.1f, targetSwitchScale); } }
 
     void BuildTargetSwitch()
     {
-        float k = SwS;
-        float w = (SwitchPad * 2f + KeycapSize + TargetIconSize * 2f + SwitchGap * 2f) * k;
-        float h = (TargetIconSize + SwitchPad * 2f) * k;
+        float iconPx = TargetIconSize * SwS;
+        float boxH = Mathf.Max(keycapSize, iconPx + 4f);
+        float boxW = 4f + iconPx + (showTargetLabels ? targetLabelGap + targetLabelWidth : 4f);
+
+        float w = SwitchPad * 2f + keycapSize + boxW * 2f + SwitchGap * 2f;
+        float h = boxH + SwitchPad * 2f;
 
         // on top of the Quickbar, right edges aligned (pivot = bottom-right)
         float x = -16f;
@@ -699,26 +723,26 @@ public class Menu_UI : MonoBehaviour
 
         var panel = Glass(canvasRt, "TargetSwitch", 6).rectTransform;
         Place(panel, BR, BR, new Vector2(x, y) + targetSwitchOffset, new Vector2(w, h));
-        HL(panel.gameObject, SwitchGap * k, Mathf.RoundToInt(SwitchPad * k));
+        HL(panel.gameObject, SwitchGap, Mathf.RoundToInt(SwitchPad));
 
         BuildKeycap(panel, "Q");
-        targetPlayerView = BuildTargetIcon(panel, iconTargetPlayer, "P", Player_Inventory.QuickTarget.Player);
-        targetMonkeyView = BuildTargetIcon(panel, iconTargetMonkey, "M", Player_Inventory.QuickTarget.Monkey);
+        targetPlayerView = BuildTargetIcon(panel, iconTargetPlayer, "P", "Player", Player_Inventory.QuickTarget.Player, boxW, boxH, iconPx);
+        targetMonkeyView = BuildTargetIcon(panel, iconTargetMonkey, "M", "Monkey", Player_Inventory.QuickTarget.Monkey, boxW, boxH, iconPx);
 
         lastTargetMonkey = inventory != null && inventory.quickTarget == Player_Inventory.QuickTarget.Monkey;
     }
 
-    // Pixel keycap, same look as Interact_Prompt_UI's [E] but smaller
+    // Pixel keycap, same look as Interact_Prompt_UI's [E]. Size = keycapSize (independent of targetSwitchScale).
     void BuildKeycap(Transform parent, string key)
     {
         if (keycapSprite == null) keycapSprite = CreateKeycapSprite();
 
         keycapRt = R("KeycapQ", parent);
-        keycapRt.sizeDelta = new Vector2(KeycapSize, KeycapSize) * SwS;
+        keycapRt.sizeDelta = new Vector2(keycapSize, keycapSize);
         var img = keycapRt.gameObject.AddComponent<Image>();
         img.sprite = keycapSprite;
         img.type = Image.Type.Sliced;
-        img.pixelsPerUnitMultiplier = 0.46f / SwS;   // E uses 0.35 at 34 px; scaled to keep the border proportional
+        img.pixelsPerUnitMultiplier = 0.35f * 34f / keycapSize;   // E uses 0.35 at 34 px; keeps the border proportional
         img.color = Color.white;
         img.raycastTarget = true;
 
@@ -731,11 +755,11 @@ public class Menu_UI : MonoBehaviour
 
         var trt = R("Text", keycapRt);
         trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one;
-        trt.offsetMin = new Vector2(0f, 2f * SwS);    // sit on the top face, above the 3D lip
+        trt.offsetMin = new Vector2(0f, keycapSize * 0.08f);    // sit on the top face, above the 3D lip
         trt.offsetMax = Vector2.zero;
         var t = trt.gameObject.AddComponent<TextMeshProUGUI>();
         t.text = key;
-        t.fontSize = 13f * SwS;
+        t.fontSize = keycapSize * 0.5f;
         t.color = kKeyText;
         t.alignment = TextAlignmentOptions.Center;
         t.fontStyle = FontStyles.Bold;
@@ -745,21 +769,43 @@ public class Menu_UI : MonoBehaviour
         Click(img, () => { if (inventory != null && !playerDead && !IsOpen) inventory.ToggleQuickTarget(); });
     }
 
-    TargetIconView BuildTargetIcon(Transform parent, Sprite s, string letter, Player_Inventory.QuickTarget target)
+    TargetIconView BuildTargetIcon(Transform parent, Sprite s, string letter, string label,
+                                   Player_Inventory.QuickTarget target, float boxW, float boxH, float iconPx)
     {
         var box = Box(parent, "Target" + target, W(0.05f), W(0.10f), 6);
-        box.rectTransform.sizeDelta = new Vector2(TargetIconSize, TargetIconSize) * SwS;
+        box.rectTransform.sizeDelta = new Vector2(boxW, boxH);
         var v = new TargetIconView();
 
+        // ikon di kiri
         if (s != null)
         {
             if (s.texture != null) s.texture.filterMode = FilterMode.Point;
-            float ip = 3f * SwS;
-            var r = R("Icon", box.transform); Stretch(r, ip, ip, ip, ip);
+            var r = R("Icon", box.transform);
+            Place(r, ML, ML, new Vector2(4f, 0f), new Vector2(iconPx, iconPx));
             v.icon = r.gameObject.AddComponent<Image>();
             v.icon.sprite = s; v.icon.preserveAspect = true; v.icon.raycastTarget = false;
         }
-        else v.letter = T(box.transform, letter, 14f * SwS, cText);
+        else if (!showTargetLabels)
+        {
+            v.letter = T(box.transform, letter, 14f * SwS, cText);
+        }
+
+       // teks Player / Monkey di kanan ikon, rata tengah
+        if (showTargetLabels)
+        {
+            float lx = 4f + (s != null ? iconPx + targetLabelGap : 0f);
+            float lw = boxW - lx - 4f;   // lebar sisa di kanan ikon (sisakan 4 px padding kanan)
+
+            v.label = T(box.transform, label, targetLabelSize, cText, TextAlignmentOptions.Center, true, 1f);
+            Place(v.label.rectTransform, ML, ML, new Vector2(lx, 0f), new Vector2(lw, boxH));
+            v.label.raycastTarget = false;
+
+            v.label.enableWordWrapping = false;
+            v.label.overflowMode = TextOverflowModes.Overflow;
+            v.label.enableAutoSizing = true;
+            v.label.fontSizeMax = targetLabelSize;
+            v.label.fontSizeMin = targetLabelSize * 0.7f;
+        }
 
         var hv = Hoverable(box, W(0.12f), cAccent, 0.95f);
         v.setColors = (fill, border) => hv.SetColors(fill, fill, border, border);
@@ -773,8 +819,10 @@ public class Menu_UI : MonoBehaviour
         if (v == null) return;
         float b = inactiveIconBrightness;
         Color iconCol = active ? Color.white : new Color(b, b, b, 0.85f);
+        Color textCol = active ? tc : new Color(tc.r * b, tc.g * b, tc.b * b, 0.85f);
         if (v.icon != null) v.icon.color = iconCol;
-        if (v.letter != null) v.letter.color = active ? tc : new Color(tc.r * b, tc.g * b, tc.b * b, 0.85f);
+        if (v.letter != null) v.letter.color = textCol;
+        if (v.label != null) v.label.color = textCol;
 
         if (v.setColors != null)
         {
@@ -1041,7 +1089,7 @@ public class Menu_UI : MonoBehaviour
         // Slot coin khusus (v3.5.27): di atas grid item, tidak dihitung di "used / total slots".
         BuildCoinSlot();
 
-        // Grid item
+        // Grid item (v3.5.29: slot diskalakan bagSlotScale, grid rata tengah)
         const float gap = 6f;
         float fullCell = (BodyW - gap * (BagCols - 1)) / BagCols;
         float cell = fullCell * bagSlotScale;
@@ -1051,7 +1099,7 @@ public class Menu_UI : MonoBehaviour
         var g = wrap.gameObject.AddComponent<GridLayoutGroup>();
         g.cellSize = new Vector2(cell, cell); g.spacing = new Vector2(gap, gap);
         g.constraint = GridLayoutGroup.Constraint.FixedColumnCount; g.constraintCount = BagCols;
-        g.childAlignment = TextAnchor.UpperCenter;   // sebelumnya UpperLeft
+        g.childAlignment = TextAnchor.UpperCenter;
         for (int i = 0; i < total; i++) BuildBagSlot(wrap, i);
 
         // Slot Permanent Fruits (v3.5.28): di bawah grid item, SEBELUM kartu detail.
@@ -1093,7 +1141,7 @@ public class Menu_UI : MonoBehaviour
 
         var it = s.item;
         Ico(cell.transform, it.icon, string.IsNullOrEmpty(it.itemName) ? "?" : it.itemName.Substring(0, 1).ToUpper(), 28f * bagSlotScale, 24f, cText);
-        
+
         var dot = Box(cell.transform, "Dot", it.type == Item_Type.Drink ? cBlue : (it.type == Item_Type.PowerFruit ? cGold : cGreen), Color.clear, 3);
         Place(dot.rectTransform, TL, TL, new Vector2(5f, -5f), new Vector2(7f, 7f));
         var cnt = T(cell.transform, "×" + s.count, 11f, cTextDim, TextAlignmentOptions.BottomRight);

@@ -10,6 +10,9 @@ using UnityEngine.UI;
 ///
 /// UI dibuat lewat kode di Canvas sendiri (Screen Space Overlay, Sorting Order 100, di atas Run_Canvas 60).
 /// Dibuat otomatis lewat Room_Transition_UI.Ensure(), tidak perlu dipasang manual.
+///
+/// Font label: field "font" (kalau diisi), lalu font Menu_UI (Fredoka), lalu default TMP.
+/// Font dicek ulang setiap SetLabel() sehingga tidak bergantung urutan Awake antar script.
 /// </summary>
 [DefaultExecutionOrder(-150)]
 public class Room_Transition_UI : MonoBehaviour
@@ -20,6 +23,8 @@ public class Room_Transition_UI : MonoBehaviour
     public Color panelColor = Color.black;
     [Tooltip("Di atas RunCanvas (60), EXPCanvas (50), MenuCanvas (40).")]
     public int sortingOrder = 100;
+    [Tooltip("Font TMP untuk teks label. Kosong = pakai font Menu_UI (Fredoka), lalu font default TMP.")]
+    public TMP_FontAsset font;
     [Tooltip("Ukuran teks pada layar 1080 px tinggi. Otomatis diskalakan mengikuti tinggi layar.")]
     public float labelFontSize = 56f;
     public Color labelColor = new Color(1f, 1f, 1f, 0.9f);
@@ -79,7 +84,8 @@ public class Room_Transition_UI : MonoBehaviour
         label.color = labelColor;
         label.fontStyle = FontStyles.Bold;
         label.raycastTarget = false;
-        label.enableWordWrapping = false;
+        label.enableWordWrapping = false;   // Unity 6 / TMP 3.2+: ganti dengan label.textWrappingMode = TextWrappingModes.NoWrap;
+        ApplyFont();
 
         RectTransform lrt = label.rectTransform;
         lrt.anchorMin = Vector2.zero;
@@ -90,10 +96,28 @@ public class Room_Transition_UI : MonoBehaviour
         pgo.SetActive(false);
     }
 
+    /// <summary>Pasang font: field sendiri, lalu font Menu_UI, terakhir biarkan default TMP.</summary>
+    private void ApplyFont()
+    {
+        if (label == null) return;
+
+        TMP_FontAsset f = font;
+        if (f == null && Menu_UI.Instance != null) f = Menu_UI.Instance.font;
+        if (f != null && label.font != f) label.font = f;
+    }
+
+    /// <summary>Atur font label dari luar (opsional).</summary>
+    public void SetFont(TMP_FontAsset f)
+    {
+        font = f;
+        ApplyFont();
+    }
+
     /// <summary>Teks di tengah layar hitam. Kosong = tanpa teks.</summary>
     public void SetLabel(string text)
     {
         if (label == null) return;
+        ApplyFont();   // cek ulang: Menu_UI.Instance mungkin baru ada setelah Build()
         label.text = text ?? "";
         label.fontSize = labelFontSize * Mathf.Max(0.5f, Screen.height / 1080f);
         label.gameObject.SetActive(!string.IsNullOrEmpty(text));

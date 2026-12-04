@@ -47,6 +47,8 @@ public class Secret_Shop_UI : MonoBehaviour
     }
 
     [Header("Umum")]
+    [Tooltip("Ikon X untuk tombol close. Kosong = pakai iconClose dari Menu_UI, lalu fallback ke karakter ✕.")]
+    public Sprite iconClose;
     [Tooltip("Font TMP (Fredoka). Kosong = pakai font Menu_UI.")]
     public TMP_FontAsset font;
     [Range(0.5f, 3f)] public float uiScale = 1.6f;
@@ -238,9 +240,27 @@ public class Secret_Shop_UI : MonoBehaviour
         var close = Box(header, "Close", cTabInactiveFill, cOutline, 6, 2);
         Place(close.rectTransform, MR, MR, new Vector2(-BodyPad, 0f), new Vector2(30f, 30f));
         var ch = Hoverable(close, cTabHoverFill, cAccent, 0.95f);
-        var cx = Txt(close.transform, font, "✕", 17f, cTextDim, TextAlignmentOptions.Center, false);
-        ch.SetLabel(cx, cTextDim, cText);
-        Click(close, Close);
+
+        // Ikon close: prioritas field sendiri, lalu iconClose Menu_UI, terakhir teks "✕".
+        Sprite closeSprite = iconClose != null ? iconClose : (menu != null ? menu.iconClose : null);
+        if (closeSprite != null)
+        {
+            if (closeSprite.texture != null) closeSprite.texture.filterMode = FilterMode.Point;
+            var crt = R("Ico", close.transform);
+            Stretch(crt, 7f, 7f, 7f, 7f);
+            var cImg = crt.gameObject.AddComponent<Image>();
+            cImg.sprite = closeSprite;
+            cImg.preserveAspect = true;
+            cImg.raycastTarget = false;
+            cImg.color = cTextDim;
+        }
+        else
+        {
+            var cx = Txt(close.transform, font, "✕", 17f, cTextDim, TextAlignmentOptions.Center, false);
+            ch.SetLabel(cx, cTextDim, cText);
+        }
+
+Click(close, Close);
 
         // body (ScrollRect, sama seperti Menu_UI)
         var body = R("Body", win.transform);
