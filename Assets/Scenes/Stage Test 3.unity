@@ -684,6 +684,10 @@ MonoBehaviour:
   slotCount: 8
   slots: []
   enableQuickEat: 1
+  enableQuickbarHotkeys: 1
+  quickTarget: 0
+  switchTargetSfx: {fileID: 0}
+  switchTargetSfxVolume: 0.8
   monkeyHealth: {fileID: 0}
   monkeyHunger: {fileID: 0}
   monkeyThirst: {fileID: 0}
@@ -1571,8 +1575,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   cratePrefab: {fileID: 5976416963998909186, guid: 4ad71ba92bd3cc04c9c1b4b5bcc98ba6, type: 3}
   goldenCratePrefab: {fileID: 5976416963998909186, guid: e47a3b6eb97f29b4794320e5c6e2b362, type: 3}
-  minCratesPerIsland: 0
-  maxCratesPerIsland: 5
+  minCratesPerIsland: 1
+  maxCratesPerIsland: 10
   useStageMultiplier: 1
   roomFillOnlyFirstVisit: 0
   guaranteeGoldenOnStartIsland: 1
@@ -2301,18 +2305,20 @@ MonoBehaviour:
   hunger: {fileID: 0}
   thirst: {fileID: 0}
   upgradeManager: {fileID: 0}
-  handleConsumeHotkeys: 1
   iconBackpack: {fileID: 21300000, guid: 696997c6174aecb4fb9ede343ecedd6a, type: 3}
   iconUpgrade: {fileID: 21300000, guid: 59cc6663d1e9a014fa47ed8db7d3d591, type: 3}
   iconMenu: {fileID: 21300000, guid: 2fc45f04b1e8f6a44a515f014dbd1318, type: 3}
   iconAvatar: {fileID: 0}
   iconAutoOrbit: {fileID: 21300000, guid: 000943eb44e497a4d8955023daeafd8e, type: 3}
   iconClose: {fileID: 21300000, guid: d543216cb7bc0e44da9509b9a85afc0c, type: 3}
-  iconSlotAccessory: {fileID: 0}
-  iconSlotWeapon: {fileID: 0}
-  iconSlotFood: {fileID: 0}
-  iconSlotDrink: {fileID: 0}
-  iconSlotCombo: {fileID: 0}
+  iconSlotEmpty: {fileID: 0}
+  iconTargetPlayer: {fileID: 0}
+  iconTargetMonkey: {fileID: 0}
+  keycapFont: {fileID: 0}
+  targetSwitchScale: 0.4
+  targetSwitchOffset: {x: 0, y: 0}
+  targetSwitchGap: 3
+  inactiveIconBrightness: 0.35
   iconHealth: {fileID: 21300000, guid: 9a651146d513f684dba079fcb9ef22bb, type: 3}
   iconHunger: {fileID: 21300000, guid: 56c9a3271475f4b4bb73081d2d027cea, type: 3}
   iconThirst: {fileID: 21300000, guid: ba858e9245707694eb778d296073b63f, type: 3}
@@ -2321,11 +2327,24 @@ MonoBehaviour:
   statIconOffsetHealth: 0
   statIconOffsetHunger: 1
   statIconOffsetThirst: -2.5
+  statBarBaseY: 128
   statBarSpacing: 4.5
   autoOrbitToggleX: -362
   autoOrbitToggleY: 16
   iconOptions: {fileID: 21300000, guid: 30775def7b1067c4a8214bd3435685fd, type: 3}
   iconLog: {fileID: 21300000, guid: cb1147aa8f56cb14a81b1bb4dfdf240e, type: 3}
+  iconCoin: {fileID: 21300000, guid: c96e564f35faf514690cef111aabc206, type: 3}
+  coinBadgeOffset: {x: 0, y: 0}
+  coinIconSize: 22
+  coinTextSize: 18
+  coinTextGap: 6
+  coinFlyTime: 0.45
+  coinFlyArcHeight: 30
+  coinIconPunchScale: 1.5
+  coinSfx: {fileID: 8300000, guid: 7786d45be6bc1b34c80e7f45541ae40c, type: 3}
+  coinSfxVolume: 1
+  coinSfxPitch: 1
+  coinSfxPitchRandom: 0.05
   pickupFlyTime: 0.5
   pickupArcHeight: 30
   pickupEndScale: 0.6
@@ -2335,7 +2354,6 @@ MonoBehaviour:
   pickupSfxPitch: 1
   pickupSfxPitchRandom: 0.06
   closeMenuOnFeed: 1
-  coins: 1250
 --- !u!4 &1034817703
 Transform:
   m_ObjectHideFlags: 0

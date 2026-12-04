@@ -28,6 +28,11 @@ public class ItemEntry
 /// Keys 1-4 / click = use slot, Q = switch target (Player / Monkey); hotkeys live in Player_Inventory.
 /// Target switch widget sits on top of the Quickbar (right-aligned): pixel keycap [Q] (same style as Interact_Prompt_UI, smaller)
 /// + Player / Monkey icons (active = bright with colored border, inactive = dimmed). All clickable.
+/// v3.5.27: Coins. Total comes from Coin_Wallet (permanent, PlayerPrefs).
+/// Coin HUD: NO panel / background. Coin icon on the right, number on its left (right-aligned, grows leftward without limit).
+/// Coin drops (Coin_Drop_Fx) fly straight to the coin icon (FlyToCoin), with their own SFX.
+/// The HUD number is held (HoldCoinDisplay) until the flying icon arrives, while Coin_Wallet is saved right away.
+/// The Backpack tab has a dedicated coin slot above the item grid (NOT counted in "used / total slots").
 /// </summary>
 public class Menu_UI : MonoBehaviour
 {
@@ -104,6 +109,30 @@ public class Menu_UI : MonoBehaviour
     public Sprite iconOptions;
     public Sprite iconLog;
 
+    [Header("Coins — HUD (v3.5.27)")]
+    [Tooltip("Ikon coin (HUD + slot coin di Backpack + tujuan terbang coin). Kosong = huruf $.")]
+    public Sprite iconCoin;
+    [Tooltip("Geser HUD coin dari posisi default (rata kanan dengan Top Bar, tepat di bawahnya). +x = kanan, +y = atas.")]
+    public Vector2 coinBadgeOffset = Vector2.zero;
+    [Tooltip("Ukuran ikon coin di HUD (px).")]
+    [Min(8f)] public float coinIconSize = 22f;
+    [Tooltip("Ukuran huruf angka coin.")]
+    [Min(8f)] public float coinTextSize = 18f;
+    [Tooltip("Jarak antara angka dan ikon coin.")]
+    [Min(0f)] public float coinTextGap = 6f;
+
+    [Header("Coins — Efek terbang ke ikon coin")]
+    [Min(0.1f)] public float coinFlyTime = 0.45f;
+    public float coinFlyArcHeight = 30f;
+    [Range(1.1f, 2.5f)] [Tooltip("Seberapa besar ikon coin 'membal' saat coin tiba.")]
+    public float coinIconPunchScale = 1.5f;
+
+    [Header("Coins — SFX (saat coin tiba di ikon)")]
+    public AudioClip coinSfx;
+    [Range(0f, 1f)] public float coinSfxVolume = 1f;
+    [Range(0.5f, 2f)] public float coinSfxPitch = 1f;
+    [Range(0f, 0.3f)] public float coinSfxPitchRandom = 0.05f;
+
     [Header("Item Pickup Effect")]
     [Min(0.1f)] public float pickupFlyTime = 0.5f;
     public float pickupArcHeight = 30f;
@@ -119,15 +148,13 @@ public class Menu_UI : MonoBehaviour
     [Header("Feed Monkey")]
     public bool closeMenuOnFeed = true;
 
-    [Header("Sample Data")]
-    public int coins = 1250;
-
     // ---------- sizes (from CSS) ----------
     const float StatBarW = 182f, StatBarH = 14.4f;
     const float QuickW = 250f, QuickH = 70f;
     const float TopH = 58f;            // modal header height
     const float BodyPad = 14f;
     const int BagCols = 4;
+    const float CoinHudW = 600f;       // lebar area transparan HUD coin (angka memanjang ke kiri di dalamnya)
 
     // content width inside the uniform modal window (440 - 28 = 412)
     static float BodyW { get { return MainModalSize.x - BodyPad * 2f; } }
@@ -152,6 +179,16 @@ public class Menu_UI : MonoBehaviour
 
     RectTransform backpackBtn, backpackIcon;
     float punchStart = -10f;
+
+    // coins (v3.5.27)
+    RectTransform coinIconRt;
+    TextMeshProUGUI coinBadgeText;
+    float coinPunchStart = -10f;
+    int coinDisplayHold;                       // coin yang sudah masuk wallet tapi ikonnya belum tiba di HUD
+    System.Action<int, int> coinListener;
+
+    /// <summary>Angka coin yang tampil di HUD (total wallet dikurangi coin yang ikonnya masih terbang).</summary>
+    int DisplayedCoins { get { return Mathf.Max(0, Coin_Wallet.Total - coinDisplayHold); } }
 
     Sprite barGradientSprite;
 
@@ -223,12 +260,14 @@ public class Menu_UI : MonoBehaviour
     {
         BuildCanvas();
         BuildTopBar();
+        BuildCoinHud();
         BuildBottomRight();
         BuildModal();
         modal.gameObject.SetActive(false);
         ConnectHealth();
         ConnectSurvival();
         ConnectUpgrades();
+        ConnectCoins();
     }
 
     void OnDestroy()
@@ -236,7 +275,7 @@ public class Menu_UI : MonoBehaviour
         if (Instance == this) Instance = null;
         if (keycapSprite != null) { Destroy(keycapSprite.texture); Destroy(keycapSprite); }
         IsOpen = false;
-        DisconnectHealth(); DisconnectSurvival(); DisconnectUpgrades();
+        DisconnectHealth(); DisconnectSurvival(); DisconnectUpgrades(); DisconnectCoins();
     }
 
     void BuildCanvas()
@@ -341,6 +380,99 @@ public class Menu_UI : MonoBehaviour
     void OnUpgradeApplied(Upgrade_Data d, int stack)
     {
         if (modal != null && modal.gameObject.activeSelf && tab == Tab.Upgrade) Refresh();
+    }
+
+    // =====================================================
+    // Coins (v3.5.27): Coin_Wallet -> HUD (tanpa panel) + slot khusus di Backpack
+    // =====================================================
+    void ConnectCoins()
+    {
+        coinListener = OnCoinsChanged;
+        Coin_Wallet.Changed += coinListener;
+        UpdateCoinBadge();
+    }
+    void DisconnectCoins()
+    {
+        if (coinListener != null) Coin_Wallet.Changed -= coinListener;
+    }
+    void OnCoinsChanged(int total, int delta)
+    {
+        UpdateCoinBadge();
+        // Kalau ada coin yang masih terbang, punch-nya menunggu ikon tiba (lihat ReleaseCoinDisplay).
+        if (delta > 0 && coinDisplayHold == 0) coinPunchStart = Time.unscaledTime;
+        if (modal != null && modal.gameObject.activeSelf && tab == Tab.Backpack) Refresh();
+    }
+    void UpdateCoinBadge()
+    {
+        if (coinBadgeText != null) coinBadgeText.text = FormatCoins(DisplayedCoins);
+    }
+    static string FormatCoins(int n)
+    {
+        return n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Tahan angka HUD sebesar amount. Panggil SEBELUM Coin_Wallet.Add, sebelum ikon coin dilepas.
+    /// Angka naik saat ikon coin tiba (FlyToCoin). Wallet sendiri langsung tersimpan.
+    /// </summary>
+    public void HoldCoinDisplay(int amount)
+    {
+        if (amount > 0) coinDisplayHold += amount;
+    }
+
+    void ReleaseCoinDisplay(int amount)
+    {
+        coinDisplayHold = Mathf.Max(0, coinDisplayHold - Mathf.Max(0, amount));
+        UpdateCoinBadge();
+        if (modal != null && modal.gameObject.activeSelf && tab == Tab.Backpack) Refresh();
+    }
+
+    // HUD coin TANPA panel / background: ikon di kanan, angka di kiri ikon (rata kanan).
+    // Rata kanan dengan Top Bar, tepat di bawahnya. Angka memanjang ke kiri tanpa batas.
+    void BuildCoinHud()
+    {
+        float h = Mathf.Max(coinIconSize, coinTextSize * 1.4f);
+
+        var root = R("CoinHud", canvasRt);
+        Place(root, TR, TR, new Vector2(-16f, -80f) + coinBadgeOffset, new Vector2(CoinHudW, h));
+
+        // ikon (pivot di tengah supaya punch membesar dari tengah)
+        coinIconRt = R("CoinIcon", root);
+        coinIconRt.anchorMin = coinIconRt.anchorMax = new Vector2(1f, 0.5f);
+        coinIconRt.pivot = new Vector2(0.5f, 0.5f);
+        coinIconRt.anchoredPosition = new Vector2(-coinIconSize * 0.5f, 0f);
+        coinIconRt.sizeDelta = new Vector2(coinIconSize, coinIconSize);
+        Ico(coinIconRt, iconCoin, "$", 0f, coinIconSize * 0.8f, cGold);
+
+        // angka (rata kanan, tepat di kiri ikon)
+        coinBadgeText = T(root, FormatCoins(DisplayedCoins), coinTextSize, cGold, TextAlignmentOptions.Right, true, 1f);
+        Place(coinBadgeText.rectTransform, MR, MR,
+              new Vector2(-(coinIconSize + coinTextGap), 0f),
+              new Vector2(CoinHudW - coinIconSize - coinTextGap, h));
+        coinBadgeText.raycastTarget = false;
+
+        // outline tipis supaya angka tetap terbaca tanpa panel
+        coinBadgeText.outlineWidth = 0.22f;
+        coinBadgeText.outlineColor = new Color32(18, 16, 28, 255);
+    }
+
+    // Slot coin di tab Backpack: TIDAK dihitung di "used / total slots".
+    void BuildCoinSlot()
+    {
+        var row = Box(content, "CoinSlot", W(0.05f), W(0.09f), 8);
+        row.gameObject.AddComponent<LayoutElement>().preferredHeight = 52f;
+
+        var ico = Box(row.transform, "Ico", W(0.07f), Color.clear, 6);
+        Place(ico.rectTransform, ML, ML, new Vector2(10f, 0f), new Vector2(34f, 34f));
+        Ico(ico.transform, iconCoin, "$", 6f, 18f, cGold);
+
+        int run = Mathf.Max(0, Coin_Wallet.RunEarned - coinDisplayHold);
+        string label = "Coins" + (run > 0 ? "  <size=11><color=#bea078>+" + FormatCoins(run) + " this run</color></size>" : "");
+        var nm = T(row.transform, label, 13f, cText, TextAlignmentOptions.Left);
+        Place(nm.rectTransform, ML, ML, new Vector2(54f, 0f), new Vector2(190f, 20f));
+
+        var amt = T(row.transform, FormatCoins(DisplayedCoins), 16f, cGold, TextAlignmentOptions.Right);
+        Place(amt.rectTransform, MR, MR, new Vector2(-14f, 0f), new Vector2(120f, 24f));
     }
 
     void SetFill(RectTransform fill, float ratio)
@@ -863,6 +995,9 @@ public class Menu_UI : MonoBehaviour
 
         SectionHeader("Backpack", used + " / " + total + " slots");
 
+        // Slot coin khusus (v3.5.27): di atas grid item, tidak dihitung di "used / total slots".
+        BuildCoinSlot();
+
         const float gap = 6f;
         float cell = (BodyW - gap * (BagCols - 1)) / BagCols;
         int rows = Mathf.Max(1, Mathf.CeilToInt(total / (float)BagCols));
@@ -1132,6 +1267,9 @@ public class Menu_UI : MonoBehaviour
         });
     }
 
+    // =====================================================
+    // Item pickup: ikon item terbang ke tombol Backpack
+    // =====================================================
     public void FlyToBackpack(Sprite icon, Color color, Vector3 worldPos, float worldSize)
     {
         if (canvasRt == null) return;
@@ -1185,6 +1323,78 @@ public class Menu_UI : MonoBehaviour
         Audio_Manager.Instance.PlaySFX(pickupSfx, pickupSfxVolume, pitch);
     }
 
+    // =====================================================
+    // Coin pickup (v3.5.27): ikon coin terbang LANGSUNG ke ikon coin di HUD
+    // =====================================================
+    /// <summary>
+    /// Ganti ikon coin dunia dengan ikon UI di titik layar yang sama, lalu terbang ke ikon coin HUD.
+    /// Saat tiba: angka HUD naik sebesar amount, ikon coin membal, dan SFX coin diputar.
+    /// tint = warna gambar (putih kalau memakai sprite sendiri).
+    /// </summary>
+    public void FlyToCoin(Sprite icon, Color tint, Vector3 worldPos, float worldSize, int amount)
+    {
+        if (canvasRt == null || coinIconRt == null)
+        {
+            ReleaseCoinDisplay(amount);   // tidak ada tujuan: langsung tampilkan angka
+            return;
+        }
+
+        Vector2 startLocal = Vector2.zero; float sizePx = 48f;
+        var cam = Camera.main;
+        if (cam != null)
+        {
+            Vector3 sp = cam.WorldToScreenPoint(worldPos);
+            Vector3 sp2 = cam.WorldToScreenPoint(worldPos + Vector3.right * worldSize);
+            float sc = Mathf.Max(0.0001f, canvasRt.lossyScale.x);
+            sizePx = Mathf.Max(8f, Mathf.Abs(sp2.x - sp.x) / sc);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRt, sp, null, out startLocal);
+        }
+        StartCoroutine(CoinFlyRoutine(icon, tint, startLocal, sizePx, amount));
+    }
+    Vector2 CoinIconLocalPos()
+    {
+        if (coinIconRt == null) return Vector2.zero;
+        Vector2 sp = RectTransformUtility.WorldToScreenPoint(null, coinIconRt.position);
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRt, sp, null, out var lp);
+        return lp;
+    }
+    IEnumerator CoinFlyRoutine(Sprite icon, Color tint, Vector2 start, float sizePx, int amount)
+    {
+        var fx = R("CoinFx", canvasRt);
+        fx.anchorMin = fx.anchorMax = new Vector2(.5f, .5f); fx.pivot = new Vector2(.5f, .5f);
+        fx.sizeDelta = new Vector2(sizePx, sizePx);
+        fx.localPosition = new Vector3(start.x, start.y, 0f);
+        fx.SetAsLastSibling();
+        var img = fx.gameObject.AddComponent<Image>();
+        img.raycastTarget = false;
+        if (icon != null) { img.sprite = icon; img.preserveAspect = true; img.color = tint; }
+        else img.color = tint;
+
+        float endScale = Mathf.Clamp(coinIconSize / Mathf.Max(1f, sizePx), 0.1f, 2f);   // mengecil sampai seukuran ikon HUD
+        float time = Mathf.Max(0.1f, coinFlyTime);
+        for (float e = 0; e < time; e += Time.unscaledDeltaTime)
+        {
+            float t = e / time;
+            float k = t * t;
+            Vector2 p = Vector2.Lerp(start, CoinIconLocalPos(), k) + Vector2.up * (Mathf.Sin(t * Mathf.PI) * coinFlyArcHeight);
+            fx.localPosition = new Vector3(p.x, p.y, 0f);
+            fx.localScale = Vector3.one * Mathf.Lerp(1f, endScale, k);
+            yield return null;
+        }
+        Destroy(fx.gameObject);
+
+        coinPunchStart = Time.unscaledTime;
+        ReleaseCoinDisplay(amount);
+        PlayCoinSfx();
+    }
+    void PlayCoinSfx()
+    {
+        if (coinSfx == null || Audio_Manager.Instance == null) return;
+        float pitch = coinSfxPitch;
+        if (coinSfxPitchRandom > 0f) pitch += Random.Range(-coinSfxPitchRandom, coinSfxPitchRandom);
+        Audio_Manager.Instance.PlaySFX(coinSfx, coinSfxVolume, pitch);
+    }
+
     void Update()
     {
         float dt = Time.unscaledDeltaTime;
@@ -1198,6 +1408,17 @@ public class Menu_UI : MonoBehaviour
             float sc = 1f;
             if (pt < 0.9f) sc = 1f + (backpackPunchScale - 1f) * Mathf.Exp(-6f * pt) * Mathf.Cos(pt * 16f);
             backpackIcon.localScale = Vector3.one * sc;
+        }
+
+        // Coin icon punch when a coin arrives (v3.5.27)
+        if (coinIconRt != null)
+        {
+            float ct = Time.unscaledTime - coinPunchStart;
+            float cs = 1f;
+            if (ct < 0.6f) cs = 1f + (coinIconPunchScale - 1f) * Mathf.Exp(-7f * ct) * Mathf.Cos(ct * 18f);
+            coinIconRt.localScale = Vector3.one * cs;
+            if (coinBadgeText != null)
+                coinBadgeText.rectTransform.localScale = Vector3.one * (1f + (cs - 1f) * 0.4f);
         }
 
         // Q keycap punch when the target changes

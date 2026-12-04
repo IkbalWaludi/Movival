@@ -18,10 +18,13 @@ using UnityEngine;
 /// Kalau toggle "Golden Crate" aktif, crate mengundi loot biasa (di atas) DAN loot bonus.
 /// Loot bonus punya persentase, jumlah item, dan daftar item sendiri (Bonus Loot Chance Percent,
 /// Bonus Count Options, Bonus Drops) yang terpisah dari loot pertama. Kedua undian berjalan sendiri-sendiri.
-/// Kalau toggle mati, bagian Bonus diabaikan.
+/// Kalau toggle mati, bagian Bonus diabaikan. (Tidak ada coin bonus untuk Golden Crate.)
 ///
-/// Tiap undian berdiri sendiri, jadi hasilnya mengikuti persentase secara rata-rata
-/// (satu crate bisa meleset dari persentase).
+/// Coins (v3.5.27):
+/// Undian coin berdiri sendiri (terpisah dari item): peluang -> jumlah acak Min..Max.
+/// Coin langsung masuk Coin_Wallet (permanen, disimpan di PlayerPrefs), TIDAK memakai slot inventory.
+/// Ikon coin jatuh di tanah (Coin_Drop_Fx, ukuran bisa diatur), lalu terbang LANGSUNG ke ikon coin di HUD.
+/// Angka coin di HUD naik saat ikon tiba (ditahan lewat Menu_UI.HoldCoinDisplay).
 ///
 /// Tiap item yang masuk memunculkan ikon yang jatuh di tanah (Loot_Drop_Fx), lalu meluncur ke Backpack.
 /// Crate_Openable.Open() tidak diubah.
@@ -82,7 +85,32 @@ public class Crate_Loot : MonoBehaviour
     [Tooltip("Item yang bisa muncul sebagai bonus, dipilih menurut bobot persen. Terpisah dari Drops di atas.")]
     public List<Drop> bonusDrops = new List<Drop>();
 
-    [Header("Efek pickup")]
+    [Header("Coins (tidak memakan slot inventory)")]
+    [Tooltip("Aktif = crate ini bisa mengeluarkan coin. Coin masuk Coin_Wallet (permanen antar-run), bukan Player_Inventory.")]
+    public bool dropCoins = true;
+    [Tooltip("Peluang crate mengeluarkan coin (%). 100 = selalu, 0 = tidak pernah. Undian ini terpisah dari item.")]
+    [Range(0f, 100f)] public float coinChancePercent = 100f;
+    [Tooltip("Jumlah coin minimum (inklusif).")]
+    [Min(0)] public int coinMin = 1;
+    [Tooltip("Jumlah coin maksimum (inklusif).")]
+    [Min(0)] public int coinMax = 5;
+
+    [Header("Coins — Efek")]
+    [Tooltip("Aktif = ikon coin jatuh di tanah lalu terbang ke ikon coin di HUD (angka HUD naik saat tiba). " +
+             "Mati = coin langsung masuk tanpa animasi.")]
+    public bool playCoinFx = true;
+        [Tooltip("Jumlah ikon coin yang jatuh = jumlah coin (1 ikon = 1 coin). Ini batas atasnya supaya tidak muncul " +
+             "ratusan objek kalau coin banyak. Kalau coin lebih banyak dari batas ini, jumlahnya dibagi rata ke ikon.")]
+    [Min(1)] public int maxCoinIcons = 30;
+    [Tooltip("Jeda antar ikon coin yang muncul berurutan (detik).")]
+    [Min(0f)] public float coinFxStagger = 0.05f;
+    [Tooltip("Ikon coin yang jatuh di tanah (satu ikon per crate). Kosong = lingkaran berwarna Coin Color.")]
+    public Sprite coinIcon;
+    public Color coinColor = new Color(1f, 0.82f, 0.25f);
+    [Tooltip("Ukuran coin (Item Size), lontaran, pantulan, bayangan, dan sorting coin yang jatuh.")]
+    public Coin_Drop_Fx.Settings coinFx = new Coin_Drop_Fx.Settings();
+
+    [Header("Efek pickup (item)")]
     public bool playPickupFx = true;
     [Tooltip("Jeda antar ikon item yang muncul berurutan (detik).")]
     [Min(0f)] public float fxStagger = 0.12f;
@@ -123,32 +151,70 @@ public class Crate_Loot : MonoBehaviour
         if (goldenCrate)
             RollLootInto(results, bonusLootChancePercent, bonusCountOptions, bonusDrops, "Bonus Drops");
 
-        if (results.Count == 0) return;
+        // Coin: undian terpisah dari item
+        int coins = RollCoins();
 
-        Player_Inventory inv = null;
-        if (opener != null) inv = opener.GetComponentInParent<Player_Inventory>();
-        if (inv == null) inv = FindFirstObjectByType<Player_Inventory>();
-        if (inv == null)
-        {
-            Debug.LogWarning("[Crate_Loot] Player_Inventory tidak ditemukan. Loot dibuang.");
-            return;
-        }
+        if (results.Count == 0 && coins <= 0) return;
 
-        // Masukkan ke inventory + ikon item jatuh di tanah (satu ikon per item yang berhasil masuk)
+        // Titik jatuh ikon (dihitung sebelum crate di-Destroy)
         Vector3 ground; float crateHeight; int layerId, order;
         GetCrateInfo(crate, out ground, out crateHeight, out layerId, out order);
 
         int fxIndex = 0;
-        foreach (var r in results)
-        {
-            int left = inv.Add(r.item, r.amount);
-            if (left > 0) Debug.Log("[Crate_Loot] Inventory penuh, " + left + "x " + r.item.itemName + " tidak muat.");
 
-            int added = r.amount - left;
-            if (!playPickupFx) continue;
-            for (int k = 0; k < added; k++)
-                Loot_Drop_Fx.Spawn(r.item.icon, r.item.color, ground, crateHeight, layerId, order,
-                                   dropFx, fxIndex++ * fxStagger);
+        // ----- Item -> Player_Inventory -----
+        if (results.Count > 0)
+        {
+            Player_Inventory inv = null;
+            if (opener != null) inv = opener.GetComponentInParent<Player_Inventory>();
+            if (inv == null) inv = FindFirstObjectByType<Player_Inventory>();
+
+            if (inv == null)
+            {
+                Debug.LogWarning("[Crate_Loot] Player_Inventory tidak ditemukan. Item dibuang.", this);
+            }
+            else
+            {
+                foreach (var r in results)
+                {
+                    int left = inv.Add(r.item, r.amount);
+                    if (left > 0) Debug.Log("[Crate_Loot] Inventory penuh, " + left + "x " + r.item.itemName + " tidak muat.");
+
+                    int added = r.amount - left;
+                    if (!playPickupFx) continue;
+                    for (int k = 0; k < added; k++)
+                        Loot_Drop_Fx.Spawn(r.item.icon, r.item.color, ground, crateHeight, layerId, order,
+                                           dropFx, fxIndex++ * fxStagger);
+                }
+            }
+        }
+
+        // ----- Coin -> Coin_Wallet (tidak memakai slot, tidak bisa "penuh") -----
+                // ----- Coin -> Coin_Wallet (tidak memakai slot, tidak bisa "penuh") -----
+        if (coins > 0)
+        {
+            bool useFx = playCoinFx && Menu_UI.Instance != null;
+
+            // Tahan angka HUD dulu (harus SEBELUM Add) supaya angka baru naik saat ikon coin tiba.
+            if (useFx) Menu_UI.Instance.HoldCoinDisplay(coins);
+
+            Coin_Wallet.Add(coins);   // langsung tersimpan permanen
+            Debug.Log("[Crate_Loot] +" + coins + " coin (total " + Coin_Wallet.Total + ").");
+
+            if (useFx)
+            {
+                // 1 ikon = 1 coin (dibatasi Max Coin Icons). Kalau coin > batas, sisanya dibagi rata ke ikon.
+                int icons = Mathf.Clamp(coins, 1, Mathf.Max(1, maxCoinIcons));
+                int perIcon = coins / icons;
+                int extra = coins % icons;
+
+                for (int i = 0; i < icons; i++)
+                {
+                    int amt = perIcon + (i < extra ? 1 : 0);
+                    Coin_Drop_Fx.Spawn(coinIcon, coinColor, amt, ground, crateHeight, layerId, order,
+                                       coinFx, fxIndex * fxStagger + i * coinFxStagger);
+                }
+            }
         }
     }
 
@@ -179,6 +245,22 @@ public class Crate_Loot : MonoBehaviour
         float[] itemWeight = Normalize(valid.Select(d => d.percent).ToArray());
         for (int i = 0; i < count; i++)
             AddResult(results, valid[RollWeighted(itemWeight)].item, 1);
+    }
+
+    /// <summary>Undian coin: peluang -> jumlah acak Min..Max. Tidak ada coin bonus Golden Crate.</summary>
+    int RollCoins()
+    {
+        if (!dropCoins) return 0;
+        if (!RollHasLoot(coinChancePercent)) return 0;
+        return RollRange(coinMin, coinMax);
+    }
+
+    /// <summary>Angka bulat acak min..max (keduanya inklusif). Memakai UnityEngine.Random supaya ikut seed run.</summary>
+    static int RollRange(int min, int max)
+    {
+        min = Mathf.Max(0, min);
+        max = Mathf.Max(min, max);
+        return UnityEngine.Random.Range(min, max + 1);
     }
 
     static bool RollHasLoot(float chancePercent)
@@ -261,6 +343,7 @@ public class Crate_Loot : MonoBehaviour
     // =====================================================
     void OnValidate()
     {
+        coinMax = Mathf.Max(coinMin, coinMax);
         UpdateInfo();
     }
 
@@ -276,6 +359,20 @@ public class Crate_Loot : MonoBehaviour
             sb.AppendLine();
             sb.AppendLine("=== BONUS LOOT (Golden Crate) ===");
             AppendTableInfo(sb, bonusLootChancePercent, bonusCountOptions, bonusDrops, "Bonus Drops");
+        }
+
+        sb.AppendLine();
+        sb.AppendLine("=== COINS ===");
+        if (!dropCoins)
+        {
+            sb.AppendLine("Coin dimatikan.");
+        }
+        else
+        {
+            float p = Mathf.Clamp(coinChancePercent, 0f, 100f);
+            float avg = (Mathf.Max(0, coinMin) + Mathf.Max(coinMin, coinMax)) / 2f;
+            sb.AppendLine("Coin: " + p.ToString("0.#") + "%  |  " + coinMin + " - " + coinMax +
+                          "  |  rata-rata per crate: " + (avg * p / 100f).ToString("0.##"));
         }
 
         infoPersentaseEfektif = sb.ToString().TrimEnd();
