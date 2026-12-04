@@ -34,7 +34,9 @@ public class ItemEntry
 /// The HUD number is held (HoldCoinDisplay) until the flying icon arrives, while Coin_Wallet is saved right away.
 /// The Backpack tab has a dedicated coin slot above the item grid (NOT counted in "used / total slots").
 /// v3.5.28: Special events.
-/// - Backpack: Perm_Fruit_Slot_UI.Build(...) is called right after BuildCoinSlot() (slot "Permanent Fruits", NOT counted in "used / total slots").
+/// - Backpack: Perm_Fruit_Slot_UI.BuildSlots(...) is called right after the item grid and BEFORE the detail card
+///   (slot "Permanent Fruits", NOT counted in "used / total slots"). When a permanent fruit is selected,
+///   the detail card is Perm_Fruit_Slot_UI.BuildDetail(...) instead of the item detail card.
 /// - IsOpen is now (modal open) OR (external lock). Secret_Shop_UI calls PushExternalLock() when it opens and PopExternalLock() when it closes,
 ///   so scripts that only read Menu_UI.IsOpen (Crate_Interaction, Combat_Aim_Fx, quickbar clicks) know a UI is open.
 /// </summary>
@@ -152,6 +154,10 @@ public class Menu_UI : MonoBehaviour
     [Header("Feed Monkey")]
     public bool closeMenuOnFeed = true;
 
+    [Header("Backpack Layout")]
+    [Range(0.5f, 1f)] [Tooltip("Skala ukuran slot item biasa di tab Backpack (1 = penuh lebar 4 kolom). Kecilkan supaya kartu detail muat saat ada Permanent Fruits.")]
+    public float bagSlotScale = 0.8f;
+
     // ---------- sizes (from CSS) ----------
     const float StatBarW = 182f, StatBarH = 14.4f;
     const float QuickW = 250f, QuickH = 70f;
@@ -166,6 +172,7 @@ public class Menu_UI : MonoBehaviour
     enum Tab { Backpack, Upgrade, Menu }
     Tab tab = Tab.Backpack;
     int selectedSlot = -1;
+    Item_Data selectedPerm;            // v3.5.28: buah permanen yang dipilih (null = detail item biasa)
     string menuPage = null;
 
     // names of the menu pages (v3.5.24)
@@ -272,7 +279,11 @@ public class Menu_UI : MonoBehaviour
         return null;
     }
 
-    void Awake() { Instance = this; }
+    void Awake()
+    {
+        Instance = this;
+        Perm_Fruit_Slot_UI.ResetRun();   // v3.5.29: run baru = buah permanen belum terkunci
+    }
 
     void Start()
     {
@@ -294,6 +305,9 @@ public class Menu_UI : MonoBehaviour
         if (keycapSprite != null) { Destroy(keycapSprite.texture); Destroy(keycapSprite); }
         modalOpen = false;
         externalLocks = 0;   // static bertahan antar scene: reset supaya tidak ada kunci yatim
+        modalOpen = false;
+        externalLocks = 0;   // static bertahan antar scene: reset supaya tidak ada kunci yatim
+        Perm_Fruit_Slot_UI.ResetRun();   // v3.5.29
         DisconnectHealth(); DisconnectSurvival(); DisconnectUpgrades(); DisconnectCoins();
     }
 
@@ -999,6 +1013,15 @@ public class Menu_UI : MonoBehaviour
         var li = line.gameObject.AddComponent<Image>(); li.color = cOutline; li.raycastTarget = false;
     }
 
+    // v3.5.28: apakah buah permanen ini masih dimiliki (masih ada di Perm_Fruit_Store)?
+    static bool PermOwned(Item_Data it)
+    {
+        if (it == null) return false;
+        var owned = Perm_Fruit_Store.Owned();
+        for (int i = 0; i < owned.Count; i++) if (owned[i] == it) return true;
+        return false;
+    }
+
     void FillBackpack()
     {
         if (inventory == null) { Note("Player_Inventory not found.", 13f, cTextMute, 40f); return; }
@@ -1011,44 +1034,66 @@ public class Menu_UI : MonoBehaviour
             selectedSlot = -1;
             for (int i = 0; i < total; i++) if (!inventory.slots[i].IsEmpty) { selectedSlot = i; break; }
         }
+        if (!PermOwned(selectedPerm)) selectedPerm = null;
 
         SectionHeader("Backpack", used + " / " + total + " slots");
 
         // Slot coin khusus (v3.5.27): di atas grid item, tidak dihitung di "used / total slots".
         BuildCoinSlot();
 
-        // Slot Permanent Fruits (v3.5.28): dari Secret Shop, tidak dihitung di "used / total slots",
-        // tidak masuk quickbar, tidak habis. Dibangun ulang tiap Refresh().
-        Perm_Fruit_Slot_UI.Build(content, font, inventory, Refresh);
-
+        // Grid item
         const float gap = 6f;
-        float cell = (BodyW - gap * (BagCols - 1)) / BagCols;
+        float fullCell = (BodyW - gap * (BagCols - 1)) / BagCols;
+        float cell = fullCell * bagSlotScale;
         int rows = Mathf.Max(1, Mathf.CeilToInt(total / (float)BagCols));
         var wrap = R("BPWrap", content);
         wrap.gameObject.AddComponent<LayoutElement>().preferredHeight = rows * cell + (rows - 1) * gap;
         var g = wrap.gameObject.AddComponent<GridLayoutGroup>();
         g.cellSize = new Vector2(cell, cell); g.spacing = new Vector2(gap, gap);
         g.constraint = GridLayoutGroup.Constraint.FixedColumnCount; g.constraintCount = BagCols;
-        g.childAlignment = TextAnchor.UpperLeft;
+        g.childAlignment = TextAnchor.UpperCenter;   // sebelumnya UpperLeft
         for (int i = 0; i < total; i++) BuildBagSlot(wrap, i);
 
-        if (selectedSlot >= 0) ShowDetail(inventory.slots[selectedSlot].item, inventory.slots[selectedSlot].count, selectedSlot);
-        else Note("Backpack is empty. Open crates to find food and drink.", 12f, cTextMute, 40f);
+        // Slot Permanent Fruits (v3.5.28): di bawah grid item, SEBELUM kartu detail.
+        // Tidak dihitung di "used / total slots", tidak masuk quickbar, tidak habis.
+        Perm_Fruit_Slot_UI.BuildSlots(content, font, inventory, selectedPerm, it =>
+        {
+            selectedPerm = it;
+            Refresh();
+        });
+
+        // Kartu detail: buah permanen yang dipilih, atau item biasa.
+        if (selectedPerm != null)
+        {
+            Perm_Fruit_Slot_UI.BuildDetail(content, font, inventory, selectedPerm, Refresh, () =>
+            {
+                if (closeMenuOnFeed) CloseModal();
+                else Refresh();
+            });
+        }
+        else if (selectedSlot >= 0)
+        {
+            ShowDetail(inventory.slots[selectedSlot].item, inventory.slots[selectedSlot].count, selectedSlot);
+        }
+        else
+        {
+            Note("Backpack is empty. Open crates to find food and drink.", 12f, cTextMute, 40f);
+        }
     }
 
     void BuildBagSlot(Transform parent, int index)
     {
         var s = inventory.slots[index];
         bool filled = !s.IsEmpty;
-        bool selected = filled && index == selectedSlot;
+        bool selected = filled && index == selectedSlot && selectedPerm == null;
 
         var cell = Box(parent, "Slot" + index, W(0.05f), selected ? cAccent : W(0.09f), 6);
         if (!filled) return;
         if (selected) AddRing(cell.rectTransform, "Glow", 8, 2, Hex(255, 200, 70, 0.40f), 2f);
 
         var it = s.item;
-        Ico(cell.transform, it.icon, string.IsNullOrEmpty(it.itemName) ? "?" : it.itemName.Substring(0, 1).ToUpper(), 28f, 24f, cText);
-
+        Ico(cell.transform, it.icon, string.IsNullOrEmpty(it.itemName) ? "?" : it.itemName.Substring(0, 1).ToUpper(), 28f * bagSlotScale, 24f, cText);
+        
         var dot = Box(cell.transform, "Dot", it.type == Item_Type.Drink ? cBlue : (it.type == Item_Type.PowerFruit ? cGold : cGreen), Color.clear, 3);
         Place(dot.rectTransform, TL, TL, new Vector2(5f, -5f), new Vector2(7f, 7f));
         var cnt = T(cell.transform, "×" + s.count, 11f, cTextDim, TextAlignmentOptions.BottomRight);
@@ -1064,7 +1109,7 @@ public class Menu_UI : MonoBehaviour
 
         int idx = index;
         Hoverable(cell, W(0.10f), W(0.22f), 0.96f);
-        Click(cell, () => { selectedSlot = idx; Refresh(); });
+        Click(cell, () => { selectedSlot = idx; selectedPerm = null; Refresh(); });
     }
 
     void ShowDetail(Item_Data it, int count, int idx)

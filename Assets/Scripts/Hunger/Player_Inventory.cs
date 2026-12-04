@@ -20,6 +20,11 @@ using UnityEngine.InputSystem;
 ///   Semua hotkey tidak aktif saat player mati, Menu_UI terbuka, atau game di-pause (mis. pilih kartu upgrade).
 /// - SFX makan / minum: 4 klip global di komponen ini (player eat/drink, monkey eat/drink),
 ///   dipilih berdasarkan Item_Type (Food = eat, Drink = drink). Tidak perlu diisi per item.
+/// - v3.5.28 Power Fruit PERMANEN (Perm_Fruit_Store, tidak ada di slot inventory, tidak habis):
+///   UsePermanent(item) = aktifkan di Player, FeedMonkeyPermanent(item) = kirim ke Monkey. Jalur efeknya SAMA dengan
+///   consumable (SFX makan player; ikon melayang Monkey_Feed_Fx + SFX saat tiba), tapi item tidak berkurang, tanpa
+///   hunger/thirst/heal, dan tanpa batas waktu. Satu buah hanya aktif di SATU target: mengaktifkan di target lain
+///   memindahkannya. Dipakai Perm_Fruit_Slot_UI.
 /// </summary>
 [DisallowMultipleComponent]
 public class Player_Inventory : MonoBehaviour
@@ -79,9 +84,9 @@ public class Player_Inventory : MonoBehaviour
     public event Action Changed;
     /// <summary>Item berhasil ditambah (item, jumlah). Bisa dipakai untuk toast "+1 Apple".</summary>
     public event Action<Item_Data, int> ItemAdded;
-    /// <summary>Item dipakai (dimakan / diminum).</summary>
+    /// <summary>Item dipakai (dimakan / diminum). v3.5.28: juga dipicu saat buah permanen diaktifkan di Player.</summary>
     public event Action<Item_Data> ItemConsumed;
-    /// <summary>Item diberikan ke Monkey (dipicu saat tombol ditekan, sebelum ikon tiba).</summary>
+    /// <summary>Item diberikan ke Monkey (dipicu saat tombol ditekan, sebelum ikon tiba). v3.5.28: juga untuk buah permanen.</summary>
     public event Action<Item_Data> ItemFedToMonkey;
     /// <summary>Target quickbar diganti (tombol Q atau SetQuickTarget).</summary>
     public event Action<QuickTarget> QuickTargetChanged;
@@ -478,6 +483,108 @@ public class Player_Inventory : MonoBehaviour
             if (item.healAmount > 0) mh.Heal(item.healAmount);
         }
         if (this != null) PlayUseSfx(item, true);
+    }
+
+    // =====================================================
+    // POWER FRUIT PERMANEN (v3.5.28)
+    // =====================================================
+    // Buah permanen (Perm_Fruit_Store) tidak ada di slot inventory dan tidak habis. Jalur efeknya SAMA dengan consumable:
+    //  - Player : SFX makan (PlayUseSfx) + event ItemConsumed.
+    //  - Monkey : ikon melayang dari Player ke Monkey (Monkey_Feed_Fx), power + SFX diterapkan saat ikon tiba, event ItemFedToMonkey.
+    // Bedanya: item TIDAK berkurang, tanpa hunger / thirst / heal, tanpa batas waktu (duration 0).
+    // Aturan: satu buah hanya aktif di SATU target (Player ATAU Monkey). Mengaktifkan di target lain memindahkannya.
+
+    // Buah ini (jenis Power Fruit yang sama) sedang aktif di 'who'? Tidak peduli durasi.
+    static bool IsPowerOn(Component who, Item_Data item)
+    {
+        if (who == null || item == null || item.powerFruit == Power_Fruit_Type.None) return false;
+        var pf = who.GetComponent<Power_Fruit_Controller>();
+        return pf != null && pf.Active == item.powerFruit;
+    }
+
+    // Lepas buah ini dari 'who' kalau sedang aktif di sana.
+    static void ClearPowerOn(Component who, Item_Data item)
+    {
+        if (!IsPowerOn(who, item)) return;
+        who.GetComponent<Power_Fruit_Controller>().Clear();
+    }
+
+    /// <summary>Buah permanen ini sedang aktif di Player?</summary>
+    public bool PermActiveOnPlayer(Item_Data item) { return IsPowerOn(this, item); }
+
+    /// <summary>Buah permanen ini sedang aktif di Monkey (yang masih hidup)?</summary>
+    public bool PermActiveOnMonkey(Item_Data item) { return MonkeyAlive && IsPowerOn(monkeyHealth, item); }
+
+    /// <summary>Tombol "Player" aktif? (punya jenis buah, player hidup, belum aktif di Player)</summary>
+    public bool CanUsePermanent(Item_Data item)
+    {
+        if (item == null || item.powerFruit == Power_Fruit_Type.None) return false;
+        if (health != null && health.IsDead) return false;
+        return !IsPowerOn(this, item);
+    }
+
+    /// <summary>Tombol "Monkey" aktif? (punya jenis buah, player hidup, monyet hidup, belum aktif di Monkey)</summary>
+    public bool CanFeedMonkeyPermanent(Item_Data item)
+    {
+        if (item == null || item.powerFruit == Power_Fruit_Type.None) return false;
+        if (health != null && health.IsDead) return false;
+        return MonkeyAlive && !IsPowerOn(monkeyHealth, item);
+    }
+
+    /// <summary>Aktifkan buah permanen di Player. Kalau sedang aktif di Monkey, dipindahkan. Item tidak berkurang.</summary>
+    public bool UsePermanent(Item_Data item)
+    {
+        if (!CanUsePermanent(item)) return false;
+
+        var pf = GetComponent<Power_Fruit_Controller>();
+        if (pf == null) pf = gameObject.AddComponent<Power_Fruit_Controller>();
+        pf.Activate(item.powerFruit, 0f);
+
+        ResolveMonkey();
+        ClearPowerOn(monkeyHealth, item);   // satu buah = satu target
+
+        PlayUseSfx(item, false);
+        if (ItemConsumed != null) ItemConsumed(item);
+        NotifyChanged();
+        return true;
+    }
+
+    /// <summary>
+    /// Kirim buah permanen ke Monkey: ikon melayang dari Player ke Monkey (Monkey_Feed_Fx), power diterapkan saat ikon tiba.
+    /// Kalau sedang aktif di Player, dipindahkan saat ikon tiba. Item tidak berkurang.
+    /// Selama ikon masih melayang, pemberian berikutnya ditolak (sama seperti FeedMonkeyAt).
+    /// </summary>
+    public bool FeedMonkeyPermanent(Item_Data item)
+    {
+        if (Time.unscaledTime < feedBusyUntil) return false;
+        if (!CanFeedMonkeyPermanent(item)) return false;
+
+        Monkey_Health mh = monkeyHealth;
+
+        feedBusyUntil = Time.unscaledTime + feedFx.TotalTime + 0.05f;
+        Monkey_Feed_Fx.Spawn(item.icon, item.color, transform, mh.transform, feedFx,
+                             () => ApplyPermanentToMonkey(item, mh));
+
+        if (ItemFedToMonkey != null) ItemFedToMonkey(item);
+        return true;
+    }
+
+    // Dipanggil saat ikon tiba di Monkey
+    void ApplyPermanentToMonkey(Item_Data item, Monkey_Health mh)
+    {
+        if (mh != null && !mh.IsDead)
+        {
+            var mpf = mh.GetComponent<Power_Fruit_Controller>();
+            if (mpf == null) mpf = mh.gameObject.AddComponent<Power_Fruit_Controller>();
+            mpf.Activate(item.powerFruit, 0f);
+
+            if (this != null) ClearPowerOn(this, item);   // satu buah = satu target
+        }
+        if (this != null)
+        {
+            PlayUseSfx(item, true);
+            NotifyChanged();   // UI (Menu_UI) menggambar ulang penanda P / M
+        }
     }
 
     // Cari Monkey_Health (dibatasi 1x/detik kalau belum ketemu), lalu Hunger/Thirst di object yang sama
