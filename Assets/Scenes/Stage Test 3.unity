@@ -148,6 +148,7 @@ GameObject:
   - component: {fileID: 317271944}
   - component: {fileID: 317271945}
   - component: {fileID: 317271946}
+  - component: {fileID: 317271947}
   m_Layer: 3
   m_Name: Player
   m_TagString: Untagged
@@ -948,6 +949,40 @@ MonoBehaviour:
     strikeSfxOffset: 0
   startWith: 0
   activeView: 0
+--- !u!114 &317271947
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 317271923}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b5d86db3ff4945e4481afaea49093d1b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  hungerIcon: {fileID: 21300000, guid: 56c9a3271475f4b4bb73081d2d027cea, type: 3}
+  thirstIcon: {fileID: 21300000, guid: ba858e9245707694eb778d296073b63f, type: 3}
+  tint: {r: 1, g: 1, b: 1, a: 1}
+  iconWorldSize: 0.51
+  bubblePadding: 0.11
+  bubblePixelSize: 0.09
+  customBubbleSprite: {fileID: 0}
+  bubbleTint: {r: 1, g: 1, b: 1, a: 1}
+  warnThreshold: 0.5
+  hysteresis: 0.05
+  criticalThreshold: 0.25
+  headOffset: {x: 0, y: 1.31}
+  bubbleSpacing: 0.45
+  followJumpHeight: 1
+  sortingOrder: 5000
+  fadeSpeed: 6
+  bobAmount: 0.04
+  bobSpeed: 4
+  retroSteppedMotion: 1
+  pulseSpeed: 3
+  criticalPulseSpeed: 8
+  pulseMinAlpha: 0.6
 --- !u!1 &519420028
 GameObject:
   m_ObjectHideFlags: 0
@@ -1790,6 +1825,7 @@ GameObject:
   - component: {fileID: 858066499}
   - component: {fileID: 858066500}
   - component: {fileID: 858066501}
+  - component: {fileID: 858066502}
   m_Layer: 0
   m_Name: Monkey
   m_TagString: Untagged
@@ -2340,6 +2376,40 @@ MonoBehaviour:
     strikeSfxOffset: 0
   startWith: 0
   activeView: 0
+--- !u!114 &858066502
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 858066488}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b5d86db3ff4945e4481afaea49093d1b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  hungerIcon: {fileID: 21300000, guid: b38a5ae2f5f02a843bd2e2739b38b7d1, type: 3}
+  thirstIcon: {fileID: 21300000, guid: ba858e9245707694eb778d296073b63f, type: 3}
+  tint: {r: 1, g: 1, b: 1, a: 1}
+  iconWorldSize: 0.31
+  bubblePadding: 0
+  bubblePixelSize: 0.06
+  customBubbleSprite: {fileID: 0}
+  bubbleTint: {r: 1, g: 1, b: 1, a: 1}
+  warnThreshold: 0.5
+  hysteresis: 0.05
+  criticalThreshold: 0.25
+  headOffset: {x: 0, y: 1.04}
+  bubbleSpacing: 0.45
+  followJumpHeight: 1
+  sortingOrder: 5000
+  fadeSpeed: 6
+  bobAmount: 0.04
+  bobSpeed: 4
+  retroSteppedMotion: 1
+  pulseSpeed: 3
+  criticalPulseSpeed: 8
+  pulseMinAlpha: 0.6
 --- !u!1 &965134511
 GameObject:
   m_ObjectHideFlags: 0

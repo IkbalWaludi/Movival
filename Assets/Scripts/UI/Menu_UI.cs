@@ -803,7 +803,7 @@ public class Menu_UI : MonoBehaviour
             Place(v.label.rectTransform, ML, ML, new Vector2(lx, 0f), new Vector2(lw, boxH));
             v.label.raycastTarget = false;
 
-            v.label.enableWordWrapping = false;
+            v.label.textWrappingMode = TextWrappingModes.NoWrap;
             v.label.overflowMode = TextOverflowModes.Overflow;
             v.label.enableAutoSizing = true;
             v.label.fontSizeMax = targetLabelSize;

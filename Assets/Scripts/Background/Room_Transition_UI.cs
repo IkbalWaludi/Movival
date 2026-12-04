@@ -84,7 +84,7 @@ public class Room_Transition_UI : MonoBehaviour
         label.color = labelColor;
         label.fontStyle = FontStyles.Bold;
         label.raycastTarget = false;
-        label.enableWordWrapping = false;   // Unity 6 / TMP 3.2+: ganti dengan label.textWrappingMode = TextWrappingModes.NoWrap;
+        label.textWrappingMode = TextWrappingModes.NoWrap;   // Unity 6 / TMP 3.2+: ganti dengan label.textWrappingMode = TextWrappingModes.NoWrap;
         ApplyFont();
 
         RectTransform lrt = label.rectTransform;
